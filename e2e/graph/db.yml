@@ -20,3 +20,12 @@
           - web_facts
           - lookup('file', repo_root ~ '/shared/stamp.j2') is search('inventory_hostname')
           - shared_stamp == 'stamp of db1'
+
+    - name: Run a module of the repository on the controller
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -m, lib.report]
+      environment:
+        PYTHONPATH: "{{ playbook_dir }}"
+      register: report
+      changed_when: false
+      failed_when: report.stdout != 'done'

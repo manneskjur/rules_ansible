@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import posixpath
 import re
+import sys
 from collections import defaultdict
 from dataclasses import dataclass, field
 
@@ -352,6 +353,8 @@ class Checker:
             self._undecided(reference)
         elif reference.kind == "collection":
             self._collection(reference, edges)
+        elif reference.kind == "python":
+            self._python(reference, edges)
         elif reference.kind == "role":
             self._role(reference, edges, use)
         else:
@@ -440,6 +443,31 @@ class Checker:
         for name in undeclared:
             self._missing(reference, name, listing, use)
         return own
+
+    def _python(self, reference: Reference, edges: list[Edge]) -> None:
+        """Check that an edge has a module that the controller's Python runs.
+
+        Where Python looks depends on the command's directory and environment, so
+        the module may be below any directory.
+        """
+        assert reference.names
+        for name in reference.names:
+            if name.partition(".")[0] in sys.stdlib_module_names | {"ansible"}:
+                continue
+            stem = "/" + name.replace(".", "/")
+            endings = (f"{stem}.py", f"{stem}/__main__.py")
+            covering = [
+                edge for edge in edges if any(f"/{path}".endswith(endings) for path in edge.paths)
+            ]
+            self.used[reference.path].update(covering)
+            if not covering and not self._is_declared(reference):
+                key = self._spelled(reference.key)
+                self.problem(
+                    reference.where,
+                    f"runs the Python module {name} on the controller, which no file in its"
+                    f" `edges` is. Name the library that has it there, or declare {key!r} in"
+                    " `runtime_paths` if the controller's packages have it",
+                )
 
     def _playbook(self, reference: Reference, name: str) -> None:
         """Check a playbook of a collection."""

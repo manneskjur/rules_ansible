@@ -128,6 +128,8 @@ Each build compares `edges` with the content, and fails, with the file and line,
 - a module whose collection isn't listed, or that nothing says which files it reads
 - a path on the controller's own disk, such as `/etc/hosts` or `~/.ssh/id_ed25519`
 
+A command that runs `{{ ansible_playbook_python }} -m tools.report` needs an edge to the target that has `tools/report.py`, such as a `py_library`. It brings that library's dependencies and data. The check can't tell which directory Python will search, so any `tools/report.py` counts.
+
 Files are found in ansible-core's order. Tests compare the two for task files, `copy`, `include_vars`, `lookup`, `fileglob`, `first_found` and template includes. They run against ansible-core 2.21 and 2.22, and `ansible_test` refuses any other release.
 
 It works out literal names, every branch of a conditional between literals, lookups in a literal dictionary, loops over literal lists, `fileglob`, `first_found`, and names with a literal prefix or suffix such as `os-{{ ansible_system }}.yml`. It uses the `vars` of tasks and blocks, but not those of roles, plays or inventories, because something else can override them.
@@ -174,7 +176,7 @@ A role can come from another Bazel module, as `@other//roles/web`. It is checked
 - A role's check sees the role's own files and those in its edges. If you add a file elsewhere that Ansible would find first, only a run shows it. The same goes for a role that shadows another.
 - Ansible also searches the roles that led to a role, through its dependencies. The check doesn't, so such a file is reported as missing.
 - A relative path in a command line, or in a module that runs on the target, isn't seen, even with `delegate_to: localhost`. Join it to `role_path`, `playbook_dir` or an anchor.
-- A command that runs Python code by its module's name, such as `{{ ansible_playbook_python }} -m tools.report`, isn't seen either. Name its files in `data`.
+- A Python module that a command runs with anything but `ansible_playbook_python`, such as `python3 -m tools.report`, isn't seen either. Name its files in `data`.
 - Nothing checks that what you put in `runtime_paths` is never a source file. If a variable holds names of files in the repository, use `dynamic`.
 - A filter or test plugin that opens files.
 - Whether a handler that `notify` names exists. Handlers belong to the whole play, so no single file can tell.

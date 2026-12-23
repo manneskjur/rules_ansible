@@ -17,6 +17,14 @@ py_library(
 )
 
 py_library(
+    name = "report",
+    srcs = ["report.py"],
+    imports = [".."],
+    visibility = ["//visibility:public"],
+    deps = [":lower"],
+)
+
+py_library(
     name = "lower",
     srcs = ["lower.py"],
 )

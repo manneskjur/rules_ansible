@@ -82,6 +82,20 @@ class CheckTest(unittest.TestCase):
         (problem,) = self.check({main: files[main]}, dynamic={f"{main}::{{{{ x }}}}": [plain]})
         self.assertIn("reads b/x.yml as tasks, but nothing checks what that refers to", problem)
 
+    def test_a_module_that_the_controller_runs_needs_its_library(self):
+        main = "roles/a/tasks/main.yml"
+        files = {main: "- command: '{{ ansible_playbook_python }} -m tools.report'"}
+        (problem,) = self.check(files)
+        self.assertIn("runs the Python module tools.report on the controller", problem)
+        for path in ("lib/tools/report.py", "tools/report/__main__.py"):
+            library = Edge("//tools", frozenset({path}), checked=False)
+            self.assertEqual(self.check(files, {main: [library]}), [])
+        other = Edge("//tools", frozenset({"other_tools/report.py"}), checked=False)
+        self.assertEqual(len(self.check(files, {main: [other]})), 2)
+        self.assertEqual(self.check(files, runtime_paths={f"{main}::-m tools.report"}), [])
+        files = {main: "- command: '{{ ansible_playbook_python }} -m json.tool x'"}
+        self.assertEqual(self.check(files), [])
+
     def test_a_declaration_leaves_the_rest_checked(self):
         task = "- copy: {src: '{{ item }}', dest: /x}\n  loop: "
         files = {
