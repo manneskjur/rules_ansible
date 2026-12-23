@@ -29,13 +29,12 @@ with Workspace("graph") as workspace:
     query = "tests(rdeps(//..., //roles/web:tasks/install/posix.yml))"
     assert workspace.query(query) == {WEB}
 
-    # Each file is read once and each target checked once, though tests and
-    # Python libraries have a configuration of their own.
-    for mnemonic in ("AnsibleCheck", "AnsibleReferences"):
-        lines = workspace.aquery(f"mnemonic('{mnemonic}', deps(//...))").splitlines()
-        targets = [line.strip() for line in lines if line.startswith("  Target: ")]
-        assert targets, f"no {mnemonic} in {lines}"
-        assert len(targets) == len(set(targets)), f"{mnemonic} runs more than once: {targets}"
+    # Each target is checked once, though tests and Python libraries have a
+    # configuration of their own.
+    lines = workspace.aquery("mnemonic('AnsibleCheck', deps(//...))").splitlines()
+    targets = [line.strip() for line in lines if line.startswith("  Target: ")]
+    assert targets, f"no check in {lines}"
+    assert len(targets) == len(set(targets)), f"a check runs more than once: {targets}"
 
     # The packages of the checks and the controller are locked for workers that
     # are not like this machine. Tests for one also need its C++ toolchain, for

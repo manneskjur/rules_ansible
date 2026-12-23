@@ -53,7 +53,7 @@ def merge_ansible_infos(infos, files = [], executables = [], python = [], reader
       files: Files to add.
       executables: the members of `files` to stage with mode 0755.
       python: Python libraries, as targets, that the content imports.
-      readers: struct(key, references) for each member of `unmet`.
+      readers: struct(key, file, anchors) for each member of `unmet`.
       roles: (name, staged directory) pairs to add.
       roots: (source directory, staged directory) pairs to add.
       unmet: references that callers have to supply.
@@ -145,6 +145,8 @@ def _check_supplied(ctx, name, reader, files, anchors):
     ctx.actions.write(specification, json.encode(struct(
         label = str(ctx.label).replace("@@//", "//"),
         reference = reader.key.partition("::")[2],
+        reader = staged_path(reader.file),
+        reader_anchors = reader.anchors,
         anchors = anchors,
         files = [
             struct(path = staged_path(one.file), checked = one.checked, role = one.role, kinds = one.kinds)
@@ -156,7 +158,7 @@ def _check_supplied(ctx, name, reader, files, anchors):
     arguments.add("supplied")
     arguments.add(marker)
     arguments.add(specification)
-    inputs = [reader.references] + [one.file for one in files]
+    inputs = [reader.file] + [one.file for one in files]
     arguments.add_all(inputs, expand_directories = False)
     run_resolver(ctx, "AnsibleSupplies", marker, [specification] + inputs, arguments, "Checking the supplies of %{label}")
     return marker
@@ -222,33 +224,8 @@ def supply_targets(name, supplies, own = {}, **kwargs):
         labels.append(":%s.supplies.%d" % (name, index))
     return labels
 
-_ReferencesInfo = provider(
-    doc = "What one file refers to.",
-    fields = {"file": "The File.", "references": "The File that says it."},
-)
-
-def _references_impl(ctx):
-    file = ctx.file.src
-    references = ctx.actions.declare_file(ctx.label.name + ".json")
-    arguments = ctx.actions.args()
-    arguments.add("extract")
-    arguments.add(references)
-    arguments.add(staged_path(file))
-    arguments.add(file)
-    arguments.add_all(ctx.attr.anchors)
-    run_resolver(ctx, "AnsibleReferences", references, [file], arguments, "Reading %{input}")
-    return [_ReferencesInfo(file = file, references = references)]
-
-_references = rule(
-    implementation = _references_impl,
-    attrs = {
-        "anchors": attr.string_list(),
-        "src": attr.label(allow_single_file = True, mandatory = True),
-    } | RESOLVER,
-)
-
 def _is_structured(file):
-    """Whether Ansible is likely to load a file, which is then read once for all checks."""
+    """Whether Ansible is likely to load a file. The checks of other targets that name it read it too."""
     return file.endswith((".yml", ".yaml", ".json", ".j2")) or "templates/" in file
 
 _UnitInfo = provider(
@@ -369,17 +346,14 @@ def _check(ctx):
             if key.partition("::")[0] in covered
         }
 
-    described = [target[_ReferencesInfo] for target in ctx.attr.references]
-    is_described = {staged_path(one.file): True for one in described}
-    plain = {path: file for path, file in covered.items() if path not in is_described}
-    references = depset(
-        [one.references for one in described],
-        transitive = [
-            depset(target[AnsibleEntryInfo].references)
-            for target in ctx.attr.reads
-            if AnsibleEntryInfo in target
-        ],
-    ).to_list()
+    meta = {staged_path(file): file for file in ctx.files.meta if staged_path(file) not in covered}
+    outside_files = {
+        staged_path(file): struct(file = file, anchors = target[AnsibleEntryInfo].unit.anchors)
+        for target in ctx.attr.reads
+        if AnsibleEntryInfo in target
+        for file in target[AnsibleEntryInfo].read
+        if staged_path(file) not in covered and staged_path(file) not in meta
+    }
     indexes = depset(transitive = [
         target[AnsibleCollectionInfo].indexes
         for target in ctx.attr.reads
@@ -400,8 +374,8 @@ def _check(ctx):
         anchors = unit.anchors,
         roles_path = unit.roles_path,
         collection = unit.collection,
-        references = len(references),
-        plain = plain.keys(),
+        meta = meta.keys(),
+        outside = [struct(path = path, anchors = one.anchors) for path, one in outside_files.items()],
         units = {one.name: one.files for one in units},
         **{
             attribute: [key for key in keys if key.partition("::")[0] in covered]
@@ -413,7 +387,7 @@ def _check(ctx):
     arguments.add("check")
     arguments.add(marker)
     arguments.add(specification)
-    inputs = references + indexes + plain.values()
+    inputs = covered.values() + meta.values() + [one.file for one in outside_files.values()] + indexes
     arguments.add_all(inputs, expand_directories = False)
     run_resolver(ctx, "AnsibleCheck", marker, [specification] + inputs, arguments, "Checking what %{label} reads")
     return marker
@@ -429,14 +403,14 @@ def _content_impl(ctx):
         role_name = ctx.attr.unit.label.name.removesuffix(".unit") if unit.role == root else unit.role.rpartition("/")[2]
     supplied = [key.partition("::") for key in ctx.attr.caller_supplied]
     unmet = {"%s::%s" % (ctx.label.same_package_label(file), key): file for file, _, key in supplied}
-    known = {staged_path(one.file): one.references for one in [t[_ReferencesInfo] for t in ctx.attr.references]}
+    known = {staged_path(file): file for file in ctx.files.srcs}
     info = merge_ansible_infos(
         ansible_infos(ctx.attr.reads),
         files = ctx.files.srcs,
         executables = ctx.files.executables,
         python = ctx.attr.deps,
         roles = [(role_name, unit.role)] if role_name and not unit.collection else [],
-        readers = [struct(key = key, references = known[join(root, ctx.label.package, file)]) for key, file in unmet.items()],
+        readers = [struct(key = key, file = known[join(root, ctx.label.package, file)], anchors = tuple(unit.anchors.keys())) for key, file in unmet.items()],
         unmet = unmet.keys(),
     )
     info, checked = supply(ctx, info, ctx.attr.supplies, unit.anchors.keys())
@@ -444,20 +418,21 @@ def _content_impl(ctx):
         require_met(ctx.label, info)
     collections = [t[AnsibleCollectionInfo] for t in ctx.attr.reads if AnsibleCollectionInfo in t]
     entries = {staged_path(file): True for file in ctx.files.entries}
+    asks_caller = {join(root, ctx.label.package, file): True for file in unmet.values()}
     return [
         info,
         AnsibleEntryInfo(
             files = ctx.files.entries,
             role = unit.role,
             role_name = role_name,
-            unit = struct(name = str(ctx.attr.unit.label), files = unit.files),
+            unit = struct(name = str(ctx.attr.unit.label), files = unit.files, anchors = unit.anchors.keys()),
             context = ctx.attr.context,
             collection = unit.collection,
             kinds = {file: kind for file, kind in unit.kinds.items() if file in entries},
-            references = [
-                target[_ReferencesInfo].references
-                for target in ctx.attr.references
-                if staged_path(target[_ReferencesInfo].file) in entries
+            read = [
+                file
+                for file in ctx.files.entries
+                if _is_structured(file.short_path) or staged_path(file) in asks_caller
             ],
         ),
         AnsibleCollectionInfo(
@@ -480,8 +455,9 @@ _content = rule(
         "entries": attr.label_list(allow_files = True),
         "executables": attr.label_list(allow_files = True),
         "is_file": attr.bool(),
+        # It names the collections that every task file of the role starts with.
+        "meta": attr.label_list(allow_files = True),
         "reads": attr.label_keyed_string_dict(allow_files = True),
-        "references": attr.label_list(providers = [_ReferencesInfo]),
         "srcs": attr.label_list(allow_files = True),
         "supplies": attr.label_list(providers = [_SupplyInfo]),
         "unit": attr.label(mandatory = True, providers = [_UnitInfo]),
@@ -616,22 +592,7 @@ def ansible_content(
         testonly = testonly,
         visibility = ["//visibility:private"],
     )
-    references = {}
-    asks_caller = {key.partition("::")[0]: True for key in caller_supplied}
-    for source, target in nodes.items():
-        if _is_structured(source) or source in asks_caller:
-            references[source] = ":%s.references" % target
-            _references(
-                name = target + ".references",
-                src = source,
-                anchors = anchors.keys(),
-                tags = tags + ["manual"],
-                testonly = testonly,
-                visibility = ["//visibility:private"],
-            )
-
-    # It names the collections that every task file of the role starts with.
-    meta = [source for source in references if source in [node_prefix + "meta/main" + e for e in _EXTENSIONS]] if directory != None else []
+    meta = [source for source in srcs if source in [node_prefix + "meta/main" + e for e in _EXTENSIONS]] if directory != None else []
 
     is_executable = {file: True for file in executables}
 
@@ -658,8 +619,8 @@ def ansible_content(
             entries = files,
             executables = [file for file in reached if file in is_executable],
             is_file = target not in entries,
+            meta = meta,
             reads = {label: json.encode(labels) for label, labels in external.items()},
-            references = [references[file] for file in _unique(reached + meta) if file in references],
             supplies = supplied if external and target not in is_supplied else [],
             # `...` checks what `<name>` and `<name>.all` reach, which is every file.
             tags = tags if target in [name, name + ".all"] else tags + ["manual"],

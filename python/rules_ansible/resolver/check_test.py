@@ -1,9 +1,7 @@
-import tempfile
 import unittest
-from pathlib import Path
 
 from rules_ansible.resolver.check import Checker, Edge, Unit
-from rules_ansible.resolver.extract import dump, extract, read
+from rules_ansible.resolver.extract import extract
 from rules_ansible.resolver.index import Index
 
 
@@ -21,18 +19,11 @@ class CheckTest(unittest.TestCase):
         unit.setdefault("covered", set(files))
         specification = Unit(role=role, files=list(files), edges=edges or {}, **unit)
         extracts = {
-            path: extract(path, text.encode(), list(specification.anchors))
+            path: extract(path, text.encode(), tuple(specification.anchors))
             for path, text in (files | dict(elsewhere)).items()
         }
-        # As the actions pass them on.
-        written = Path(self.scratch.name, "references.json")
-        written.write_text(dump(extracts))
-        checker = Checker(specification, read(written), {one.name: one for one in indexes})
+        checker = Checker(specification, extracts, {one.name: one for one in indexes})
         return checker.check()
-
-    def setUp(self):
-        self.scratch = tempfile.TemporaryDirectory()
-        self.addCleanup(self.scratch.cleanup)
 
     def test_declared_edges_pass(self):
         files = {

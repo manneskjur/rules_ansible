@@ -21,7 +21,6 @@ class MainTest(unittest.TestCase):
 
     def test_a_worker_answers_each_request(self):
         tasks = self.write("main.yml", "- include_tasks: gone.yml")
-        references = str(self.root / "references.json")
         specification = {
             "label": "//a",
             "role": "a",
@@ -29,18 +28,18 @@ class MainTest(unittest.TestCase):
             "covered": ["a/tasks/main.yml"],
             "edges": {},
             "anchors": {},
-            "references": 1,
-            "plain": [],
+            "meta": [],
+            "outside": [],
         }
+
+        def check(marker: str, source: str, **changes) -> list[str]:
+            text = json.dumps(specification | {"label": f"//{marker}"} | changes)
+            return ["check", str(self.root / marker), self.write(f"{marker}.json", text), source]
+
         requests = [
-            ["extract", references, "a/tasks/main.yml", tasks],
-            [
-                "check",
-                str(self.root / "marker"),
-                self.write("check.json", json.dumps(specification)),
-                references,
-            ],
-            ["extract", references, "a/tasks/main.yml", str(self.root / "gone")],
+            check("fine", tasks, runtime_paths=["a/tasks/main.yml::gone.yml"]),
+            check("marker", tasks),
+            check("broken", str(self.root / "gone")),
         ]
         completed = subprocess.run(
             [sys.executable, main.__file__, "--persistent_worker"],
@@ -59,13 +58,14 @@ class MainTest(unittest.TestCase):
 
     def supplied(self, reader: str, reference: str, source: str, **file) -> str | None:
         """What is wrong with supplying `source` for a reference of the tasks in `reader`."""
-        references = str(self.root / "references.json")
-        main._extract(references, "r/tasks/main.yml", self.write("reader.yml", reader))
         files = [{"path": "p/x", "checked": False, "role": None, "kinds": {}, **file}]
         data = {"label": "//p", "reference": reference, "anchors": [], "files": files}
+        data |= {"reader": "r/tasks/main.yml", "reader_anchors": []}
         specification = self.write("supplied.json", json.dumps(data))
         marker = str(self.root / "supplied")
-        return main._run(["supplied", marker, specification, references, source])
+        return main._run(
+            ["supplied", marker, specification, self.write("reader.yml", reader), source]
+        )
 
     def test_a_supplied_file_is_read_as_its_reference_says(self):
         refers = self.write("motd.tmpl", "{% include 'nope.j2' %}")
