@@ -16,10 +16,14 @@ _EXTENSIONS = [".yml", ".yaml", ".json", ""]
 
 _SupplyInfo = provider(
     doc = "Files that settle one unmet reference.",
-    fields = {"info": "AnsibleInfo of the files.", "key": "The reference."},
+    fields = {
+        "files": "list of struct(file, checked, role, kinds): the files, and what checks them.",
+        "info": "AnsibleInfo of the files.",
+        "key": "The reference.",
+    },
 )
 
-def merge_ansible_infos(infos, files = [], executables = [], python = [], roles = [], roots = [], unmet = []):
+def merge_ansible_infos(infos, files = [], executables = [], python = [], readers = [], roles = [], roots = [], unmet = []):
     """The AnsibleInfo of `infos` with more content of its own.
 
     Args:
@@ -27,6 +31,7 @@ def merge_ansible_infos(infos, files = [], executables = [], python = [], roles 
       files: Files to add.
       executables: the members of `files` to stage with mode 0755.
       python: Python libraries, as targets, that the content imports.
+      readers: struct(key, references) for each member of `unmet`.
       roles: (name, staged directory) pairs to add.
       roots: (source directory, staged directory) pairs to add.
       unmet: references that callers have to supply.
@@ -43,6 +48,7 @@ def merge_ansible_infos(infos, files = [], executables = [], python = [], roles 
         executables = depset(executables, transitive = [i.executables for i in infos]),
         collections = depset(transitive = [i.collections for i in infos]),
         python = depset([target[PyInfo] for target in python], transitive = [i.python for i in infos]),
+        readers = depset(readers, transitive = [i.readers for i in infos]),
         roles = depset(roles, transitive = [i.roles for i in infos]),
         roots = depset(roots, transitive = [i.roots for i in infos]),
         runfiles = depset(transitive = [i.runfiles for i in infos] + python_files(python)),
@@ -67,15 +73,18 @@ def ansible_infos(targets):
         ))
     return infos
 
-def supply(info, supplies):
+def supply(ctx, info, supplies, anchors = []):
     """Settles the unmet references that `supplies` has files for.
 
     Args:
+      ctx: the context of a rule with the attributes `RESOLVER`.
       info: an AnsibleInfo.
       supplies: targets that `supply_targets` declared.
+      anchors: the variables that hold a directory in the files of `supplies`.
 
     Returns:
-      An AnsibleInfo with those files, and with the other references unmet.
+      An AnsibleInfo with those files and with the other references unmet, and
+      the outputs of the actions that check the files.
     """
     offered = {s[_SupplyInfo].key: s[_SupplyInfo].info for s in supplies}
     settled = {}
@@ -89,17 +98,46 @@ def supply(info, supplies):
         settled.update(found)
         merged = merge_ansible_infos([merged] + found.values())
     if not settled:
-        return info
+        return info, []
+    files = {s[_SupplyInfo].key: s[_SupplyInfo].files for s in supplies}
+    markers = [
+        _check_supplied(ctx, "%s.supplied.%d" % (ctx.label.name, index), reader, files[reader.key], anchors)
+        for index, reader in enumerate(merged.readers.to_list())
+        if reader.key in settled and files[reader.key]
+    ]
     return AnsibleInfo(
         files = merged.files,
         executables = merged.executables,
         collections = merged.collections,
         python = merged.python,
+        readers = merged.readers,
         roles = merged.roles,
         roots = merged.roots,
         runfiles = merged.runfiles,
         unmet = [key for key in merged.unmet if key not in settled],
-    )
+    ), markers
+
+def _check_supplied(ctx, name, reader, files, anchors):
+    """Registers the action that compares how a reference reads files with what checks them."""
+    specification = ctx.actions.declare_file(name + ".json")
+    ctx.actions.write(specification, json.encode(struct(
+        label = str(ctx.label).replace("@@//", "//"),
+        reference = reader.key.partition("::")[2],
+        anchors = anchors,
+        files = [
+            struct(path = staged_path(one.file), checked = one.checked, role = one.role, kinds = one.kinds)
+            for one in files
+        ],
+    )))
+    marker = ctx.actions.declare_file(name + ".checked")
+    arguments = ctx.actions.args()
+    arguments.add("supplied")
+    arguments.add(marker)
+    arguments.add(specification)
+    inputs = [reader.references] + [one.file for one in files]
+    arguments.add_all(inputs, expand_directories = False)
+    run_resolver(ctx, "AnsibleSupplies", marker, [specification] + inputs, arguments, "Checking the supplies of %{label}")
+    return marker
 
 def require_met(label, info):
     if info.unmet:
@@ -110,31 +148,28 @@ def require_met(label, info):
         ))
 
 def _supply_impl(ctx):
-    markers = []
-    for index, file in enumerate(depset(transitive = [
-        target[DefaultInfo].files
-        for target in ctx.attr.files
-        if AnsibleInfo not in target
-    ]).to_list()):
-        marker = ctx.actions.declare_file("%s.%d.checked" % (ctx.label.name, index))
-        arguments = ctx.actions.args()
-        arguments.add("bare")
-        arguments.add(marker)
-        arguments.add(staged_path(file))
-        arguments.add(file)
-        run_resolver(ctx, "AnsibleCheck", marker, [file], arguments, "Checking %{input}")
-        markers.append(marker)
-    return [
-        _SupplyInfo(key = ctx.attr.key, info = merge_ansible_infos(ansible_infos(ctx.attr.files))),
-        OutputGroupInfo(_validation = depset(markers)),
-    ]
+    files = []
+    for target in ctx.attr.files:
+        entry = target[AnsibleEntryInfo] if AnsibleEntryInfo in target else None
+        for file in entry.files if entry else target[DefaultInfo].files.to_list():
+            files.append(struct(
+                file = file,
+                checked = entry != None,
+                role = entry.role if entry else None,
+                kinds = entry.kinds if entry else {},
+            ))
+    return [_SupplyInfo(
+        files = files,
+        key = ctx.attr.key,
+        info = merge_ansible_infos(ansible_infos(ctx.attr.files)),
+    )]
 
 _supply = rule(
     implementation = _supply_impl,
     attrs = {
         "files": attr.label_list(allow_files = True),
         "key": attr.string(mandatory = True),
-    } | RESOLVER,
+    },
 )
 
 def supply_targets(name, supplies, own = {}, **kwargs):
@@ -266,6 +301,7 @@ def _outside_edge(label, target):
             role_name = entry.role_name,
             collection = entry.collection,
             kinds = entry.kinds,
+            unit = entry.unit.name,
         )
     if AnsibleCollectionInfo in target:
         return struct(label = label, collections = target[AnsibleCollectionInfo].names.to_list())
@@ -327,6 +363,7 @@ def _check(ctx):
         for target in ctx.attr.reads
         if AnsibleCollectionInfo in target and AnsibleEntryInfo not in target
     ]).to_list()
+    units = [target[AnsibleEntryInfo].unit for target in ctx.attr.reads if AnsibleEntryInfo in target]
     specification = ctx.actions.declare_file(ctx.label.name + ".check.json")
     ctx.actions.write(specification, json.encode(struct(
         label = str(ctx.label).replace("@@//", "//"),
@@ -343,6 +380,7 @@ def _check(ctx):
         collection = unit.collection,
         references = len(references),
         plain = plain.keys(),
+        units = {one.name: one.files for one in units},
         **{
             attribute: [key for key in keys if key.partition("::")[0] in covered]
             for attribute, keys in unit.declared.items()
@@ -367,18 +405,19 @@ def _content_impl(ctx):
     role_name = None
     if unit.role and root:
         role_name = ctx.attr.unit.label.name.removesuffix(".unit") if unit.role == root else unit.role.rpartition("/")[2]
+    supplied = [key.partition("::") for key in ctx.attr.caller_supplied]
+    unmet = {"%s::%s" % (ctx.label.same_package_label(file), key): file for file, _, key in supplied}
+    known = {staged_path(one.file): one.references for one in [t[_ReferencesInfo] for t in ctx.attr.references]}
     info = merge_ansible_infos(
         ansible_infos(ctx.attr.reads),
         files = ctx.files.srcs,
         executables = ctx.files.executables,
         python = ctx.attr.deps,
         roles = [(role_name, unit.role)] if role_name and not unit.collection else [],
-        unmet = [
-            "%s::%s" % (ctx.label.same_package_label(file), reference)
-            for file, _, reference in [key.partition("::") for key in ctx.attr.caller_supplied]
-        ],
+        readers = [struct(key = key, references = known[join(root, ctx.label.package, file)]) for key, file in unmet.items()],
+        unmet = unmet.keys(),
     )
-    info = supply(info, ctx.attr.supplies)
+    info, checked = supply(ctx, info, ctx.attr.supplies, unit.anchors.keys())
     if ctx.attr.complete:
         require_met(ctx.label, info)
     collections = [t[AnsibleCollectionInfo] for t in ctx.attr.reads if AnsibleCollectionInfo in t]
@@ -389,6 +428,7 @@ def _content_impl(ctx):
             files = ctx.files.entries,
             role = unit.role,
             role_name = role_name,
+            unit = struct(name = str(ctx.attr.unit.label), files = unit.files),
             context = ctx.attr.context,
             collection = unit.collection,
             kinds = {file: kind for file, kind in unit.kinds.items() if file in entries},
@@ -403,7 +443,7 @@ def _content_impl(ctx):
             names = depset(transitive = [c.names for c in collections]),
         ),
         DefaultInfo(files = depset(ctx.files.entries), runfiles = ctx.runfiles(transitive_files = depset(transitive = [info.files, info.runfiles]))),
-        OutputGroupInfo(_validation = depset([_check(ctx)])),
+        OutputGroupInfo(_validation = depset([_check(ctx)] + checked)),
     ]
 
 _content = rule(
@@ -555,8 +595,9 @@ def ansible_content(
         visibility = ["//visibility:private"],
     )
     references = {}
+    asks_caller = {key.partition("::")[0]: True for key in caller_supplied}
     for source, target in nodes.items():
-        if _is_structured(source):
+        if _is_structured(source) or source in asks_caller:
             references[source] = ":%s.references" % target
             _references(
                 name = target + ".references",

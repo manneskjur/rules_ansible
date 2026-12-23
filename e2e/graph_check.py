@@ -102,12 +102,23 @@ with Workspace("graph") as workspace:
         '"//shared:stamp.yml"',
         "reads shared/stamp.yml as tasks, but nothing checks what that refers to",
     )
+    # A file of the role is in the edges, so the check knows the rest of the directory.
     refuses(
-        "BUILD.bazel",
-        '["templates/motd.j2"]}',
-        '["//shared:bare.j2"]}',
-        "shared/bare.j2 is a plain file in `supplies`, so nothing checks what it refers to",
+        "db.yml",
+        "    - name: Include a shared task file\n",
+        "    - ansible.builtin.copy: {src: '{{ repo_root }}/roles/web/tasks/', dest: /x}\n\n"
+        "    - name: Include a shared task file\n",
+        "reads roles/web/tasks/main.yml, which is not in its `edges`",
     )
+    # The role renders it, whatever its name says.
+    for name in ("bare.j2", "bare.tmpl"):
+        refuses(
+            "BUILD.bazel",
+            '["templates/motd.j2"]}',
+            f'["//shared:{name}"]}}',
+            f"shared/{name} is read as a template",
+            "Nothing checks what that refers to",
+        )
     # A library is importable from `deps` alone.
     refused = "Python library, which nothing could import"
     refuses("roles/db/BUILD.bazel", "    deps = [", "    data = [", refused)

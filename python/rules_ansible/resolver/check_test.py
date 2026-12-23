@@ -189,6 +189,25 @@ class CheckTest(unittest.TestCase):
                 )
                 self.assertEqual(problems == [], passes, problems)
 
+    def test_a_directory_of_another_role_is_listed_whole(self):
+        main = "roles/a/tasks/main.yml"
+        directory = {"roles/b/files/d/one", "roles/b/files/d/two"}
+        edges = [
+            Edge(
+                f"//{path}", frozenset({path}), "roles/b", unit=frozenset({*directory, "roles/b/x"})
+            )
+            for path in sorted(directory)
+        ]
+        for task in (
+            "copy: {src: '{{ root }}/roles/b/files/d/', dest: /d}",
+            "debug: {msg: \"{{ lookup('fileglob', root ~ '/roles/b/files/d/*') }}\"}",
+        ):
+            with self.subTest(task):
+                files = {main: f"- {task}"}
+                self.assertEqual(self.check(files, {main: edges}, anchors={"root": ""}), [])
+                (problem,) = self.check(files, {main: edges[:1]}, anchors={"root": ""})
+                self.assertIn("reads roles/b/files/d/two, which is not in its `edges`", problem)
+
     def test_only_the_covered_files_are_read(self):
         files = {
             "roles/a/tasks/main.yml": "- include_tasks: other.yml",

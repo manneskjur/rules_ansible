@@ -781,6 +781,25 @@ class Extractor:
             for child in node.iter_child_nodes():
                 inside(child, line)
 
+        def lost(node: nodes.Node, value: nodes.Node) -> None:
+            line = context.line if source is not None else node.lineno
+            text = "{{ " + unparse(value) + " }}"
+            self._anchored.append((text, Reference(self.path, line, "file", text, None)))
+
+        for node in tree.find_all((nodes.Filter, nodes.Call, nodes.BinExpr, nodes.Getitem)):
+            if not _is_lookup(node) and expressions.is_lost(node, scope):
+                lost(node, node)
+        for node in tree.find_all((nodes.Assign, nodes.For)):
+            value = node.node if isinstance(node, nodes.Assign) else node.iter
+            if not isinstance(node.target, nodes.Name) and expressions.holds_anchor(
+                evaluate(value, scope)
+            ):
+                lost(node, value)
+        for node in tree.find_all(nodes.AssignBlock):
+            if node.filter is not None and expressions.holds_anchor(
+                expressions.text(node.body, scope)
+            ):
+                lost(node, node.filter)
         for output in tree.find_all(nodes.Output):
             for word in _words(output.nodes):
                 line = context.line if source is not None else word[0].lineno
@@ -967,11 +986,20 @@ def _loops(tree: nodes.Node, scope: Scope) -> Scope:
                 items += value if isinstance(value, list) else [UNKNOWN]
         for target in targets:
             bound[target.name] = bound.get(target.name, []) + (items or [UNKNOWN])
-    for node in tree.find_all(nodes.Assign):
-        if isinstance(node.target, nodes.Name):
-            bound[node.target.name] = bound.get(node.target.name, []) + evaluate(
-                node.node, scope.binding(bound)
-            )
+    for node in tree.find_all((nodes.Assign, nodes.AssignBlock, nodes.With)):
+        if isinstance(node, nodes.With):
+            pairs = list(zip(node.targets, node.values, strict=True))
+        else:
+            pairs = [(node.target, node)]
+        for target, value in pairs:
+            if not isinstance(target, nodes.Name):
+                continue
+            inner = scope.binding(bound)
+            if isinstance(value, nodes.AssignBlock):
+                found = [UNKNOWN] if value.filter else expressions.text(value.body, inner)
+            else:
+                found = evaluate(value.node if isinstance(value, nodes.Assign) else value, inner)
+            bound[target.name] = bound.get(target.name, []) + found
     return scope.binding(bound)
 
 

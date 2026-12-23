@@ -5,6 +5,7 @@ load("@rules_python//python/api:api.bzl", "py_common")
 load("//ansible:providers.bzl", "AnsibleInfo")
 load(":content.bzl", "ansible_infos", "merge_ansible_infos", "require_met", "supply", "supply_targets")
 load(":controller.bzl", "controller_python", "refuse_libraries")
+load(":resolver.bzl", "RESOLVER")
 
 def _runfile(file, workspace):
     return file.short_path[3:] if file.short_path.startswith("../") else workspace + "/" + file.short_path
@@ -21,7 +22,7 @@ def _ansible_tree_impl(ctx):
         executables = ctx.files.executables,
         python = ctx.attr.python_deps,
     )
-    info = supply(info, ctx.attr.supplies)
+    info, checked = supply(ctx, info, ctx.attr.supplies)
     require_met(ctx.label, info)
     workspace = ctx.workspace_name
 
@@ -50,6 +51,7 @@ def _ansible_tree_impl(ctx):
     ctx.actions.write(manifest, lines)
     return [
         info,
+        OutputGroupInfo(_validation = depset(checked)),
         py_common.get(ctx).merge_py_infos(libraries),
         DefaultInfo(
             files = depset([manifest]),
@@ -66,7 +68,7 @@ ansible_tree_rule = rule(
         "python_deps": attr.label_list(cfg = controller_python, providers = [PyInfo]),
         "srcs": attr.label_list(allow_files = True),
         "supplies": attr.label_list(),
-    } | py_common.API_ATTRS,
+    } | py_common.API_ATTRS | RESOLVER,
     provides = [AnsibleInfo, PyInfo],
 )
 

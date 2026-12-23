@@ -57,6 +57,41 @@ class MainTest(unittest.TestCase):
         self.assertIn("FileNotFoundError", broken["output"])
         self.assertFalse((self.root / "marker").exists())
 
+    def supplied(self, reader: str, reference: str, source: str, **file) -> str | None:
+        """What is wrong with supplying `source` for a reference of the tasks in `reader`."""
+        references = str(self.root / "references.json")
+        main._extract(references, "r/tasks/main.yml", self.write("reader.yml", reader))
+        files = [{"path": "p/x", "checked": False, "role": None, "kinds": {}, **file}]
+        data = {"label": "//p", "reference": reference, "anchors": [], "files": files}
+        specification = self.write("supplied.json", json.dumps(data))
+        marker = str(self.root / "supplied")
+        return main._run(["supplied", marker, specification, references, source])
+
+    def test_a_supplied_file_is_read_as_its_reference_says(self):
+        refers = self.write("motd.tmpl", "{% include 'nope.j2' %}")
+        plain = self.write("plain.tmpl", "{{ motd }}")
+        lookup = "- debug: {msg: \"{{ lookup('template', motd) }}\"}"
+        module = "- template: {src: '{{ motd }}', dest: /x}"
+        for reader, reference in ((lookup, "lookup('template', motd)"), (module, "{{ motd }}")):
+            with self.subTest(reader):
+                problem = self.supplied(reader, reference, refers)
+                self.assertIn("p/x is read as a template", problem or "")
+                self.assertIsNone(self.supplied(reader, reference, plain))
+                # Its own target takes it for plain data, or for the template that it is.
+                self.assertIsNotNone(self.supplied(reader, reference, refers, checked=True))
+                path = "p/templates/x"
+                kept = self.supplied(reader, reference, refers, checked=True, path=path, role="p")
+                self.assertEqual(kept is None, True, kept)
+        copy = "- copy: {src: '{{ motd }}', dest: /x}"
+        self.assertIsNone(self.supplied(copy, "{{ motd }}", refers))
+
+    def test_a_supplied_directory_is_read_whole(self):
+        (self.root / "made/sub").mkdir(parents=True)
+        self.write("made/sub/x.yml", "a: \"{{ lookup('file', 'nope') }}\"")
+        reader = "- include_vars: {dir: '{{ d }}'}"
+        problem = self.supplied(reader, "{{ d }}", str(self.root / "made"))
+        self.assertIn("p/x/sub/x.yml is read as variables", problem or "")
+
     def test_a_collection_can_be_the_whole_repository(self):
         listing = self.write("files", "plugins/modules/new.py\nplugins/modules/__init__.py\n")
         runtime = self.write("runtime.yml", "plugin_routing: {modules: {old: {redirect: a.b.new}}}")

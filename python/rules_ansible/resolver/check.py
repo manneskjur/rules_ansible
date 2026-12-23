@@ -53,6 +53,8 @@ class Edge:
     checked: bool = True
     #: What its target takes its files for, where their place doesn't say.
     kinds: tuple[tuple[str, str], ...] = ()
+    #: Every file of the role or the like that it belongs to.
+    unit: frozenset[str] = frozenset()
 
 
 @dataclass
@@ -83,6 +85,8 @@ class Unit:
 
     @classmethod
     def load(cls, data: dict) -> Unit:
+        units = {name: frozenset(files) for name, files in data.get("units", {}).items()}
+
         def edges(listed: list[dict]) -> list[Edge]:
             return [
                 Edge(
@@ -95,6 +99,7 @@ class Unit:
                     frozenset(edge.get("collections", ())),
                     edge.get("checked", True),
                     tuple(sorted(edge.get("kinds", {}).items())),
+                    units.get(edge.get("unit"), frozenset()),
                 )
                 for edge in listed
             ]
@@ -145,6 +150,33 @@ def guess_content(path: str, role: str | None, file: File) -> str | None:
     if not path.endswith((".yml", ".yaml")) or relative.startswith("files/"):
         return None
     return file.looks_like
+
+
+def is_unchecked(file: File, content: str, taken: str | None) -> bool:
+    """Whether a file that is read as `content` refers to what its own target doesn't check.
+
+    That target takes the file for `taken`.
+    """
+    found = file.read_as(content)
+    if taken == content or {taken, content} <= {"tasks", "handlers"}:
+        return False
+    return bool(found.references or found.error)
+
+
+def contents_of(file: File, key: str) -> list[str]:
+    """What a file holds that the reference `key` of `file` reads."""
+    contents: set[str] = set()
+    for one in file.extracts.values():
+        for outer in one.references:
+            for reference in (outer, *(r for _, choice in outer.choices for r in choice)):
+                if key not in {_key(reference, name) for name in (None, *(reference.names or ()))}:
+                    continue
+                if reference.content:
+                    contents.add(reference.content)
+                elif reference.names is None and reference.kind in ("lookup", "module"):
+                    # Whatever this turns out to be, it may render a template.
+                    contents.add("template")
+    return sorted(contents)
 
 
 class Checker:
@@ -402,9 +434,15 @@ class Checker:
         return True
 
     def _listing(self, path: str) -> Listing:
-        """The unit's files, and those of others that the file at `path` lists."""
+        """The unit's files, and those of others that the file at `path` lists.
+
+        A role of which it lists one file is there as a whole, so that a
+        directory or a pattern can't silently name only some of its files.
+        """
         if path not in self.listings:
-            others = [one for edge in self.unit.edges.get(path, []) for one in edge.paths]
+            others = [
+                one for edge in self.unit.edges.get(path, []) for one in edge.paths | edge.unit
+            ]
             self.listings[path] = Listing([*self.unit.files, *others])
         return self.listings[path]
 
@@ -483,7 +521,7 @@ class Checker:
             if not edge.checked:
                 self.problem(
                     reference.where,
-                    f"reads {path} as {_noun(reference.content)}, but nothing checks what that"
+                    f"reads {path} as {noun(reference.content)}, but nothing checks what that"
                     " refers to. Add the file to `srcs`, or name the target of the rule that has it in its"
                     " own",
                 )
@@ -492,20 +530,18 @@ class Checker:
             if file is None:
                 self.problem(
                     reference.where,
-                    f"reads {path} as {_noun(reference.content)}, but {edge.label} takes it for"
+                    f"reads {path} as {noun(reference.content)}, but {edge.label} takes it for"
                     " plain data. Move it to where that is plain, such as `templates`",
                 )
                 continue
             taken = content_of(path, edge.role, dict(edge.kinds)) or guess_content(
                 path, edge.role, file
             )
-            extract = file.read_as(reference.content or "")
-            alike = {taken, reference.content} <= {"tasks", "handlers"}
-            if taken != reference.content and not alike and (extract.references or extract.error):
+            if is_unchecked(file, reference.content or "", taken):
                 self.problem(
                     reference.where,
-                    f"reads {path} as {_noun(reference.content)}, but {edge.label} checks it as"
-                    f" {_noun(taken)}. Move it to where that is plain, or include it from its own"
+                    f"reads {path} as {noun(reference.content)}, but {edge.label} checks it as"
+                    f" {noun(taken)}. Move it to where that is plain, or include it from its own"
                     " target",
                 )
 
@@ -636,7 +672,7 @@ class Checker:
                 )
 
 
-def _noun(content: str | None) -> str:
+def noun(content: str | None) -> str:
     return {"vars": "variables", "template": "a template", None: "plain data"}.get(
         content, str(content)
     )

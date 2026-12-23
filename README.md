@@ -161,7 +161,7 @@ ansible_playbook(
 
 If roles are neither beside the playbook nor beside the role that runs them, give `roles_path` the same directories as `ansible.cfg` does, relative to the repository's root.
 
-A path joined to `role_path`, `playbook_dir` or `inventory_dir` is a reference wherever it appears in a task, the arguments of `command` and `shell` included. `[python3, "{{ playbook_dir }}/src/report.py"]` needs an edge to that file, and fails if it doesn't exist. A directory counts as every file in it, and the variable alone doesn't count. The rest of a command line is not analysed.
+A path joined to `role_path`, `playbook_dir` or `inventory_dir` is a reference wherever it appears in a task, the arguments of `command` and `shell` included. `[python3, "{{ playbook_dir }}/src/report.py"]` needs an edge to that file, and fails if it doesn't exist. A directory counts as every file in it, and the variable alone doesn't count. If it goes through something that the check can't follow, such as `{{ '%s/files/x' | format(role_path) }}`, that needs a declaration. The rest of a command line is not analysed.
 
 `role_path` is always known, as is `playbook_dir` in an `ansible_playbook`. A role or task file that uses `playbook_dir` or `inventory_dir` names its directory in `anchors`, as in `anchors = {"playbook_dir": "playbooks"}`. Any other variable that holds a directory of the repository can be there too: with `{"repo_root": ""}`, the build follows `{{ repo_root }}/files/x` in the same way.
 
@@ -186,11 +186,18 @@ Any rule that provides rules_python's `PyInfo` works. For aspect_rules_py's, set
 - What a command runs or reads by any other name. Module names and relative paths in the arguments of `command`, `shell`, `raw` and the like, and of the `pipe` and `lines` lookups, are never guessed at: `python3 -m tools.report` and `sh tools/report.sh` pass without a word. Join the path to one of the directories above, or name the files in `data`.
 - A relative path that a module opens on its target, even with `delegate_to: localhost`.
 - Nothing checks that what you put in `runtime_paths` is never a source file. If a variable holds names of files in the repository, use `dynamic`.
-- Files that `edges` leaves out of a directory in another package. If a task copies the directory or globs it, the check knows only of the files that you named. Name a `filegroup` that globs the whole directory instead.
+- Files that `edges` leaves out of a directory in another package, if no role or other rule of this ruleset has them. If a task copies the directory or globs it, the check knows only of the files that you named. Name a `filegroup` that globs the whole directory instead.
+- A path below a directory that another file's variable holds. If `set_fact`, a role default or an include's `vars` sets `here` to `{{ role_path }}`, then `{{ here }}/files/x` in a command isn't seen as a path. Join it to `role_path` itself.
 - A filter or test plugin that opens files.
-- Whether a handler that `notify` names exists. Handlers belong to the whole play, so no single file can tell.
+- Whether a handler that `notify` names exists ([#3](https://github.com/manneskjur/rules_ansible/issues/3)).
+- Whether `supplies` names the right files, if the caller's `vars` set the name literally ([#4](https://github.com/manneskjur/rules_ansible/issues/4)).
+- What a `PYTHONPATH` from the environment adds to the libraries that a task imports ([#9](https://github.com/manneskjur/rules_ansible/issues/9)).
 - `ansible_tasks` and `ansible_inventory` don't know which playbook loads them. Give `anchors` a `playbook_dir` if they read files beside it.
 - A plain file in `data` or an `ansible_test`'s `srcs`. If it refers to other files, name its own target, such as `:web.templates/web.conf.j2`.
+
+The check asks for more than Ansible reads in two cases: a `first_found` in role defaults ([#5](https://github.com/manneskjur/rules_ansible/issues/5)), and the later alternatives of a nested list in `vars_files` ([#6](https://github.com/manneskjur/rules_ansible/issues/6)).
+
+These mistakes aren't refused yet: a Python library in `edges` ([#7](https://github.com/manneskjur/rules_ansible/issues/7)), and an unsupported release of ansible-core in `ansible_binary` ([#8](https://github.com/manneskjur/rules_ansible/issues/8)).
 
 ## Lock collections
 

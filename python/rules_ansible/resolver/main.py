@@ -53,22 +53,44 @@ def _check(marker: str, specification: str, *inputs: str) -> None:
     Path(marker).touch()
 
 
-def _bare(marker: str, name: str, file: str) -> None:
-    """Refuse a file that no rule checks, if it refers to anything."""
-    path = Path(file)
-    if path.is_file():
-        found = extract.extract(name, path.read_bytes(), [])
-        kind = check.guess_content(name, None, found)
-        content = found.read_as(kind) if kind else extract.Extract()
-        if content.references or content.error:
-            sys.exit(
-                f"{name} is a plain file in `supplies`, so nothing checks what it refers to. Name"
-                " the target of the rule that has it in its `srcs`"
-            )
+def _supplied(marker: str, specification: str, references: str, *inputs: str) -> None:
+    """Compare how a reference reads the files in `supplies` with who checks them.
+
+    `references` are those of the file that has the reference.
+    """
+    data = json.loads(Path(specification).read_text(encoding="utf-8"))
+    ((reader, file),) = extract.read(Path(references)).items()
+    contents = check.contents_of(file, f"{reader}::{data['reference']}")
+    problems = []
+    for one, source in zip(data["files"], map(Path, inputs), strict=True) if contents else ():
+        below = sorted(path for path in source.rglob("*") if path.is_file())
+        for path in below if source.is_dir() else [source]:
+            name = one["path"]
+            if path != source:
+                name = f"{name}/{path.relative_to(source).as_posix()}"
+            found = extract.extract(name, path.read_bytes(), data["anchors"])
+            taken = None
+            if one["checked"]:
+                taken = check.content_of(name, one["role"], one["kinds"]) or check.guess_content(
+                    name, one["role"], found
+                )
+            problems += [
+                f"{name} is read as {check.noun(content)}"
+                for content in contents
+                if check.is_unchecked(found, content, taken)
+            ]
+    if problems:
+        sys.exit(
+            f"`supplies` of {data['label']}, for {data['reference']!r} in {reader}:\n  "
+            + "\n  ".join(sorted(problems))
+            + "\nNothing checks what that refers to. Name the target of the rule that has the file"
+            " in its `srcs`, and put it where its directory or its name says what it is, such as"
+            " `templates`"
+        )
     Path(marker).touch()
 
 
-COMMANDS = {"bare": _bare, "check": _check, "extract": _extract, "index": _index}
+COMMANDS = {"check": _check, "extract": _extract, "index": _index, "supplied": _supplied}
 
 
 def _run(arguments: list[str]) -> str | None:

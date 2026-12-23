@@ -153,6 +153,38 @@ class ReferencesTest(unittest.TestCase):
                 else:
                     self.assertCountEqual([n for names in found for n in names], expected)
 
+    def test_an_anchor_that_gets_lost_is_undecided(self):
+        lost = (
+            "{{ '%s/files/x.sh' | format(role_path) }}",
+            "{{ 'ROOT/files/x.sh' | replace('ROOT', role_path) }}",
+            "{{ '{}/files/x.sh'.format(role_path) }}",
+            "{{ '%s/files/x.sh' % role_path }}",
+            "{{ role_path[:-1] }}files/x.sh",
+            "{{ role_path | regex_replace('$', '/files/x.sh') }}",
+            "{{ [role_path] | product(['files/x.sh']) | map('join', '/') | first }}",
+            "{{ (role_path ~ '/..') | custom }}",
+            "{% set a, b = role_path, 'x' %}{{ a }}/files/x.sh",
+            "{% macro at(d) %}{{ d }}/files/x.sh{% endmacro %}{{ at(role_path) }}",
+        )
+        for text in lost:
+            for task in ({"command": f"sh {text}"}, {"debug": {"msg": text}}):
+                with self.subTest(text, task=task):
+                    self.assertIn(("file", None), self.names(json.dumps([task])))
+        kept = {
+            "{{ role_path }}": [],
+            "{{ here | default(role_path) }}": [],
+            "{{ role_path | quote }}": [],
+            "{{ role_path | length }}": [],
+            "{{ role_path is defined and role_path != x }}": [],
+            "{% set d = role_path %}{{ d }}/files/a": ["|role_path|/files/a"],
+            "{% set d %}{{ role_path }}{% endset %}{{ d }}/files/a": ["|role_path|/files/a"],
+            "{% with d = role_path %}{{ d }}/files/a{% endwith %}": ["|role_path|/files/a"],
+        }
+        for text, names in kept.items():
+            with self.subTest(text):
+                found = self.names(json.dumps([{"command": f"sh {text}"}]))
+                self.assertEqual(found, [("file", [name]) for name in names])
+
     def test_an_anchored_path_is_counted_once(self):
         for task in (
             "copy: {src: '{{role_path}}/files/{{x}}', dest: /b}",

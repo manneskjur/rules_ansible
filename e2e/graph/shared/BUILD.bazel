@@ -2,6 +2,7 @@ load("@rules_ansible//ansible:defs.bzl", "ansible_tasks")
 
 exports_files([
     "bare.j2",
+    "bare.tmpl",
     "stamp.yml",
 ])
 

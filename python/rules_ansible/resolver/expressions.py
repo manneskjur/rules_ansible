@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import itertools
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 import jinja2
@@ -29,6 +29,10 @@ UNKNOWN = _Unknown()
 
 ENVIRONMENT = jinja2.Environment(extensions=["jinja2.ext.do", "jinja2.ext.loopcontrols"])
 _SETTINGS = re.compile(r"^#jinja2:([^\n]*)\n")
+#: Filters whose result is no text that could hold a path.
+_NOT_TEXT = {"bool", "count", "length", "type_debug"}
+#: An anchor without a path: at the end, or before something else than a name below it.
+_BARE = re.compile(f"{ANCHOR}[^{ANCHOR}]+{ANCHOR}(?!/*(?:\\.\\.?/+)*(?!\\.\\.?(?:/|$))[^/\\s])")
 #: Filters that change neither a path nor a list of them.
 _TRANSPARENT = {"string", "trim", "list", "unique", "mandatory", "sort", "realpath"}
 
@@ -119,6 +123,53 @@ def _template(value: Any, scope: Scope, seen: tuple[str, ...]) -> Iterator[Any]:
         yield from _evaluate(parts[0], scope, seen)
         return
     yield from _join(parts, scope, seen)
+
+
+def text(body: list[nodes.Node], scope: Scope) -> list[Any]:
+    """Every text that a template's body can produce."""
+    return _limit(iter(_text(body, scope, ())))
+
+
+def is_lost(node: nodes.Node, scope: Scope) -> bool:
+    """Whether an anchor goes into an operation, and nothing tells what comes out.
+
+    A path that is already joined to an anchor is a reference by itself.
+    """
+    if isinstance(node, nodes.Filter) and node.name in _NOT_TEXT:
+        return False
+    if not any(holds_anchor(evaluate(part, scope)) for part in _operands(node)):
+        return False
+    values = evaluate(node, scope)
+    return _holds(
+        values, lambda one: one is UNKNOWN or (isinstance(one, str) and WILD in one)
+    ) and not _holds(values, lambda one: isinstance(one, str) and ANCHOR in one)
+
+
+def holds_anchor(value: Any) -> bool:
+    """Whether a value has an anchor with no path joined to it."""
+    return _holds(value, lambda one: isinstance(one, str) and bool(_BARE.search(one)))
+
+
+def _holds(value: Any, is_one: Callable[[Any], bool]) -> bool:
+    if isinstance(value, dict):
+        return any(_holds(member, is_one) for member in [*value, *value.values()])
+    if isinstance(value, (list, tuple)):
+        return any(_holds(member, is_one) for member in value)
+    return is_one(value)
+
+
+def _operands(node: nodes.Node) -> list[nodes.Node]:
+    """What an operation makes its result from."""
+    if isinstance(node, nodes.BinExpr):
+        return [node.left, node.right]
+    if isinstance(node, (nodes.Getattr, nodes.Getitem)):
+        return [node.node]
+    if not isinstance(node, (nodes.Call, nodes.Filter)):
+        return []
+    source = node.node.node if isinstance(node.node, nodes.Getattr) else node.node
+    extra = [node.dyn_args, node.dyn_kwargs]
+    values = [source, *node.args, *(option.value for option in node.kwargs), *extra]
+    return [value for value in values if value is not None]
 
 
 def _text(body: list[nodes.Node], scope: Scope, seen: tuple[str, ...]) -> list[Any]:
