@@ -187,7 +187,9 @@ build --norun_validations
 test --run_validations
 ```
 
-`bazel build //...` then does nothing for this content, while `bazel test` still checks everything that it builds: `//...` all content, and a single test what that test depends on. Both lines are needed, because `test` takes over the options of `build`. They also apply to the validations of other rulesets. `bazel build --run_validations //...` runs the checks without the tests.
+`bazel build //...` then does nothing for this content, while `bazel test` still checks everything that it builds. For `//...`, that is all content, or only what the tests depend on if you use `--build_tests_only`. For a single test, it is what that test depends on. Both lines are needed, because `test` takes over the options of `build`. `bazel build --run_validations //...` runs the checks without the tests.
+
+The settings apply to every ruleset. If another one lints or checks types in validation actions, `bazel build` no longer reports those problems either, and only `bazel test` does.
 
 ### Python libraries go in `deps`
 
