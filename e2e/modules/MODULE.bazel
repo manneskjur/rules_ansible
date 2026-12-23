@@ -1,0 +1,22 @@
+"""Two modules that each lock collections of their own."""
+
+module(name = "e2e_modules")
+
+bazel_dep(name = "rules_ansible")
+local_path_override(
+    module_name = "rules_ansible",
+    path = "../..",
+)
+
+bazel_dep(name = "dependency")
+local_path_override(
+    module_name = "dependency",
+    path = "dependency",
+)
+
+ansible = use_extension("@rules_ansible//ansible:extensions.bzl", "ansible")
+ansible.collections(
+    lock = "//:collections.lock.json",
+    requirements = "//:requirements.yml",
+)
+use_repo(ansible, "ansible_collections")

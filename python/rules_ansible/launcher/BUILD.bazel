@@ -33,5 +33,8 @@ py_test(
     srcs = ["programs_test.py"],
     legacy_create_init = 0,
     target_compatible_with = NOT_WINDOWS,
-    deps = [":launcher"],
+    deps = [
+        ":launcher",
+        "//ansible:current",
+    ],
 )

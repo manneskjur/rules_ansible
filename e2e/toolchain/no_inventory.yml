@@ -1,8 +1,0 @@
----
-- name: No inventory of the host is read
-  hosts: localhost
-  gather_facts: false
-  tasks:
-    - name: Look for hosts
-      ansible.builtin.assert:
-        that: groups.all == []

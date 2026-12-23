@@ -57,6 +57,8 @@ class LockCollectionsTest(unittest.TestCase):
             "{name: 'https://example.com/a.tar.gz', type: url}",
             "{name: 'git+https://example.com/a.git', type: git}",
             "./local",
+            "A.b",
+            "a.1b",
             "{name: a.b, source: 'https://example.com'}",
         ):
             with self.subTest(entry), self.assertRaises(SystemExit):

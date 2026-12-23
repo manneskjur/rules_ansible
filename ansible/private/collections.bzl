@@ -134,13 +134,15 @@ def _ansible_impl(module_ctx):
                     module.name + "_collections",
                     _DEFAULT_HUB,
                 ))
+            if "." in tag.name:
+                fail("%s: a collections repository's name can't have a dot: %r" % (module.name, tag.name))
             if tag.name in hubs:
                 fail("%s and %s both name a collections repository %r" % (hubs[tag.name], module.name, tag.name))
             hubs[tag.name] = module.name
             collections = _read_lock(module_ctx, tag)
             for name, collection in collections.items():
                 _collection_repository(
-                    name = "%s__%s" % (tag.name, name),
+                    name = "%s-%s" % (tag.name, name),
                     collection = name,
                     sha256 = collection["sha256"],
                     urls = collection["urls"],
@@ -148,7 +150,7 @@ def _ansible_impl(module_ctx):
             _hub(
                 name = tag.name,
                 collections = {
-                    name: ["%s__%s" % (tag.name, member) for member in _with_dependencies(name, collections)]
+                    name: ["%s-%s" % (tag.name, member) for member in _with_dependencies(name, collections)]
                     for name in collections
                 },
             )

@@ -49,8 +49,15 @@ jobs:
         run: bazel test //...
         working-directory: e2e/older_python
 
+      - name: Test a dependency with collections of its own
+        run: bazel test //...
+        working-directory: e2e/modules
+
       - name: Test failures and caching
         run: python3 e2e/toolchain_check.py
+
+      - name: Test which settings are refused
+        run: python3 e2e/modules_check.py
 
   # What a remote worker may look like.
   no-python:

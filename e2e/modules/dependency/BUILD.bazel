@@ -1,0 +1,5 @@
+alias(
+    name = "collection",
+    actual = "@dependency_collections//:ansible.utils",
+    visibility = ["//visibility:public"],
+)

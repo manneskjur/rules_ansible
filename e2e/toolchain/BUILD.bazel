@@ -32,11 +32,10 @@ ansible_test(
     config = "ansible.cfg",
 )
 
-# Without an inventory there is only the implicit localhost.
 ansible_test(
-    name = "no_inventory_test",
-    srcs = ["no_inventory.yml"],
-    args = ["no_inventory.yml"],
+    name = "settings_test",
+    srcs = ["settings.yml"],
+    args = ["settings.yml"],
 )
 
 ansible_test(

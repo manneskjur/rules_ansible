@@ -44,7 +44,7 @@ def check_requirements(text: str) -> None:
             entry = {"name": entry}
         kind = entry.get("type", "galaxy")
         name = str(entry.get("name", ""))
-        if kind != "galaxy" or not re.fullmatch(r"\w+\.\w+", name):
+        if kind != "galaxy" or not re.fullmatch(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*", name):
             sys.exit(f"{name or entry}: only collections named on a Galaxy server can be locked")
         if "source" in entry:
             sys.exit(f"{name}: `source` is not supported; pass --server instead")

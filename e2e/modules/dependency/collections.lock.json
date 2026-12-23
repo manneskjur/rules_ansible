@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "requirements": [
+    "collections:",
+    "  - name: ansible.utils",
+    "    version: 6.0.0"
+  ],
+  "collections": {
+    "ansible.utils": {
+      "version": "6.0.0",
+      "urls": [
+        "https://galaxy.ansible.com/api/v3/plugin/ansible/content/published/collections/artifacts/ansible-utils-6.0.0.tar.gz"
+      ],
+      "sha256": "2ce5d0f18640b55bc2b6384334c26a099757df2e4cc7365dbbd5de25bc6c457d",
+      "dependencies": []
+    }
+  }
+}
