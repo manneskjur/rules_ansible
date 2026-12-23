@@ -5,5 +5,8 @@ load("@rules_ansible//ansible:defs.bzl", "ansible_playbook")
 ansible_playbook(
     name = "site",
     srcs = ["site.yml"],
+    edges = {
+        "site.yml": ["//roles/web"],
+    },
     visibility = ["//visibility:public"],
 )

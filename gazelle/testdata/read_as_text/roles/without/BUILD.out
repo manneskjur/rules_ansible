@@ -1,0 +1,10 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_role")
+
+ansible_role(
+    name = "without",
+    srcs = glob(
+        ["**"],
+        exclude = ["BUILD.bazel"],
+    ),
+    visibility = ["//visibility:public"],
+)

@@ -1,1 +1,4 @@
-exports_files(["tasks/main.yml"])
+exports_files([
+    "tasks/made.yml",
+    "tasks/main.yml",
+])

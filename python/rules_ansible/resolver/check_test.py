@@ -371,8 +371,6 @@ class CheckTest(unittest.TestCase):
             ([checked], "plain", None),
             ([checked], "{% include 'y' %}", "checks it as plain data"),
             ([template], "{% include 'y' %}", None),
-            ([plain, template], "{% include 'y' %}", None),
-            ([plain, checked], "{% include 'y' %}", "checks it as plain data"),
         ]
         for edges, text, message in cases:
             with self.subTest(text, message=message):
@@ -381,6 +379,52 @@ class CheckTest(unittest.TestCase):
                 )
                 self.assertEqual(len(problems), 0 if message is None else 1, problems)
                 self.assertIn(message or "", "".join(problems))
+
+    def test_a_plain_edge_is_needless_beside_the_target_of_the_file(self):
+        main = "roles/a/tasks/main.yml"
+        path = "roles/b/tasks/x.yml"
+        files = {
+            main: "- include_tasks: '{{ root }}/roles/b/tasks/x.yml'\n"
+            "- debug: {msg: \"{{ lookup('file', root + '/roles/b/tasks/x.yml') }}\"}\n"
+        }
+        one = Edge("//roles/b:b.tasks/x.yml", frozenset({path}), "roles/b")
+        plain = Edge("//roles/b:tasks/x.yml", frozenset({path}), checked=False)
+        group = Edge("//roles/b:files", frozenset({path, "roles/b/y"}), checked=False)
+        whole = Edge("//roles/b:b.all", frozenset({path, "roles/b/tasks/main.yml"}), "roles/b")
+        context = Edge("//roles/b", frozenset({path}), "roles/b", True)
+        needless = "another edge already has the file of '{}'; remove it"
+        cases = [
+            ([one], []),
+            ([one, plain], [needless.format(plain.label)]),
+            ([one, group], [needless.format(group.label)]),
+            # Gazelle writes a plain edge beside the target of a whole role.
+            ([whole, plain], []),
+            ([context, plain], []),
+        ]
+        for edges, messages in cases:
+            with self.subTest([edge.label for edge in edges]):
+                problems = self.check(
+                    files, {main: edges}, elsewhere={path: "- ping:"}, anchors={"root": ""}
+                )
+                self.assertEqual(len(problems), len(messages), problems)
+                for problem, message in zip(problems, messages, strict=True):
+                    self.assertIn(message, problem)
+
+    def test_a_plain_edge_can_also_give_another_file(self):
+        main = "roles/a/tasks/main.yml"
+        files = {
+            main: "- include_tasks: '{{ root }}/b/x.yml'\n"
+            "- copy: {src: '{{ root }}/b/y', dest: /y}\n"
+        }
+        one = Edge("//b:shared.x.yml", frozenset({"b/x.yml"}))
+        group = Edge("//b:files", frozenset({"b/x.yml", "b/y"}), checked=False)
+        found = self.check(
+            files,
+            {main: [one, group]},
+            elsewhere={"b/x.yml": "- ping:", "b/y": ""},
+            anchors={"root": ""},
+        )
+        self.assertEqual(found, [])
 
     def test_dynamic_lists_only_what_the_name_can_be(self):
         main = "roles/a/tasks/main.yml"

@@ -130,7 +130,7 @@ You don't have to write these by hand. The [Gazelle extension](gazelle/README.md
 Each build compares `edges` with the content, and fails, with the file and line, on:
 
 - a file that is read but not listed, and an include that names no file
-- a listed label that nothing refers to
+- a listed label that nothing refers to, or a plain file whose own target is listed too
 - a role that isn't where Ansible searches: the playbook's `roles`, `roles_path`, and beside the role that runs it
 - a module whose collection isn't listed, or that nothing says which files it reads
 - a path on the controller's own disk, such as `/etc/hosts` or `~/.ssh/id_ed25519`

@@ -39,6 +39,8 @@ type ansibleLang struct {
 	server *server
 	// units has the rules of this extension by their labels.
 	units map[string]*indexed
+	// analyzed has those that this run writes, by their labels.
+	analyzed map[string]*unit
 	// python has the Python rule that owns each file.
 	python  map[string]pythonRule
 	imports map[string]fileImports
@@ -66,9 +68,10 @@ type ansibleLang struct {
 // NewLanguage is what gazelle_binary calls.
 func NewLanguage() language.Language {
 	return &ansibleLang{
-		units:   map[string]*indexed{},
-		python:  map[string]pythonRule{},
-		imports: map[string]fileImports{},
+		units:    map[string]*indexed{},
+		analyzed: map[string]*unit{},
+		python:   map[string]pythonRule{},
+		imports:  map[string]fileImports{},
 
 		ranks:      map[string]int{},
 		targets:    map[string]*rule.Rule{},

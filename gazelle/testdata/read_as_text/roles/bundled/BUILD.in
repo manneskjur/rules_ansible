@@ -1,0 +1,13 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_role")
+
+exports_files(["files/motd"])
+
+ansible_role(
+    name = "bundled",
+    srcs = glob(
+        ["**"],
+        exclude = ["BUILD.bazel"],
+    ),
+    data = ["//roles/web"],
+    visibility = ["//visibility:public"],
+)

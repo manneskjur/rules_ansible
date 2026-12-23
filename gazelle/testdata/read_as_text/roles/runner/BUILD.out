@@ -1,0 +1,27 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_role")
+
+exports_files([
+    "files/kept.txt",
+    "files/steps.yml",
+    "templates/chosen.j2",
+    "tests/test.yml",
+])
+
+ansible_role(
+    name = "runner",
+    srcs = glob(
+        ["**"],
+        exclude = ["BUILD.bazel"],
+    ),
+    dynamic = {"templates/chosen.j2::part": ["//roles/web:web.tasks/twice.yml"]},
+    edges = {
+        "files/kept.txt": ["//roles/web"],  # keep
+        "files/steps.yml": ["//roles/web"],
+        "tasks/main.yml": [
+            "files/steps.yml",
+            "templates/chosen.j2",
+        ],
+        "tests/test.yml": ["//roles/web"],
+    },
+    visibility = ["//visibility:public"],
+)

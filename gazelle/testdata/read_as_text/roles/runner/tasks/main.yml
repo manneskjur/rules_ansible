@@ -1,0 +1,2 @@
+- ansible.builtin.include_tasks: "{{ role_path }}/files/steps.yml"
+- ansible.builtin.template: {src: chosen.j2, dest: /srv}

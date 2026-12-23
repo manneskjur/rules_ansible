@@ -211,6 +211,8 @@ class Checker:
         self.place = Place(unit.role, unit.anchors.get("playbook_dir", base), unit.anchors)
         self.problems: list[str] = []
         self.used: dict[str, set[Edge]] = defaultdict(set)
+        #: Edges whose file another edge gives, unless they are used for more.
+        self.needless: dict[str, set[Edge]] = defaultdict(set)
         self.declared: set[str] = set()
         #: Declared references that also have a part nobody can bound.
         self.unbounded: set[str] = set()
@@ -511,7 +513,13 @@ class Checker:
         covering = [edge for edge in edges if path in edge.paths]
         if not covering:
             self.problem(reference.where, f"reads {path}, which is not in its `edges`")
-        self.used[reference.path].update(covering)
+        # The target of the file alone makes a plain edge to it needless.
+        own = any(edge.checked and not edge.context and edge.paths == {path} for edge in covering)
+        for edge in covering:
+            if edge.checked or not own:
+                self.used[reference.path].add(edge)
+            else:
+                self.needless[reference.path].add(edge)
         return covering
 
     def _playbook(self, reference: Reference, name: str) -> None:
@@ -703,8 +711,12 @@ class Checker:
     def _stale(self) -> None:
         for path, edges in self.unit.edges.items():
             for edge in edges:
-                if edge not in self.used[path]:
-                    self.problem(path, f"nothing refers to {edge.label!r}; remove it from `edges`")
+                if edge in self.used[path]:
+                    continue
+                reason = "nothing refers to"
+                if edge in self.needless[path]:
+                    reason = "another edge already has the file of"
+                self.problem(path, f"{reason} {edge.label!r}; remove it from `edges`")
         for name in ("dynamic", "runtime_paths", "caller_supplied"):
             for key in sorted(set(getattr(self.unit, name)) - self.declared):
                 self.problem(

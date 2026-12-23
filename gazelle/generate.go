@@ -194,6 +194,7 @@ func (g *generator) add(r *rule.Rule, u *unit) {
 	g.result.Gen = append(g.result.Gen, r)
 	g.result.Imports = append(g.result.Imports, u)
 	g.l.unresolved++
+	g.l.analyzed[key(g.args.Rel, r.Name())] = u
 	for _, needs := range u.found.Needs {
 		for _, one := range needs {
 			if one.Directory != nil {

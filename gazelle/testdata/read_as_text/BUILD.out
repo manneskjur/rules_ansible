@@ -1,6 +1,7 @@
 load("@rules_ansible//ansible:defs.bzl", "ansible_playbook", "ansible_tasks")
 
 exports_files([
+    "other.yml",
     "site.yml",
     "tasks/both.yml",
 ])
@@ -21,6 +22,13 @@ ansible_tasks(
         "tasks/hash.yml": ["other.yml"],
         "templates/x.j2": ["templates/part.j2"],
     },
+    visibility = ["//visibility:public"],
+)
+
+genrule(
+    name = "make",
+    outs = ["made.txt"],
+    cmd = "echo > $@",
     visibility = ["//visibility:public"],
 )
 

@@ -17,6 +17,7 @@ type indexed struct {
 	// prefix is the directory that the names of the targets of its files leave out.
 	prefix   string
 	playbook string
+	rule     *rule.Rule
 }
 
 func key(pkg, name string) string { return pkg + ":" + name }
@@ -29,7 +30,7 @@ func (l *ansibleLang) Imports(c *config.Config, r *rule.Rule, f *rule.File) []re
 		found = append(found, resolve.ImportSpec{Lang: languageName, Imp: name})
 	}
 	kind := kindOf(c, r.Kind())
-	one := &indexed{kind: kind, prefix: f.Pkg}
+	one := &indexed{kind: kind, prefix: f.Pkg, rule: r}
 	switch kind {
 	case roleKind:
 		one.prefix = join(f.Pkg, r.AttrString("directory"))
@@ -103,11 +104,76 @@ func short(to, from label.Label) string {
 	return to.Rel(from.Repo, from.Pkg).String()
 }
 
-// runsRoles says whether a file of a role, by its place there, can run others.
-// The targets of the rest can't need what reads them.
-func runsRoles(file string) bool {
-	section, _, _ := strings.Cut(file, "/")
-	return section == "tasks" || section == "handlers" || section == "meta"
+// needsMore says whether the target of a file of a rule needs anything besides the
+// rule's own files. If so, it may need what reads the file.
+func (l *ansibleLang) needsMore(to label.Label, file string) bool {
+	name := key(to.Pkg, to.Name)
+	unit := l.units[name]
+	if unit == nil {
+		return true
+	}
+	// The target of a playbook has the variables files that the rule lists, too.
+	isOf := func(one string) bool { return one == file || unit.playbook == file }
+	for _, attribute := range []string{"edges", "dynamic"} {
+		value := unit.rule.Attr(attribute)
+		dict, isRead := value.(*bzl.DictExpr)
+		if value != nil && !isRead {
+			return true
+		}
+		if value == nil {
+			continue
+		}
+		for _, entry := range dict.List {
+			text, ok := entry.Key.(*bzl.StringExpr)
+			if !ok {
+				return true
+			}
+			// This run writes the edges anew, apart from those to keep.
+			if attribute == "edges" && l.analyzed[name] != nil && !isKept(entry) {
+				continue
+			}
+			one, _, _ := strings.Cut(text.Value, "::")
+			if isOf(join(to.Pkg, one)) {
+				return true
+			}
+		}
+	}
+	if data := unit.rule.Attr("data"); data != nil {
+		if list, ok := data.(*bzl.ListExpr); !ok || len(list.List) > 0 {
+			return true
+		}
+	}
+	u := l.analyzed[name]
+	if u == nil {
+		return false
+	}
+	for one, needs := range u.found.Needs {
+		if isOf(one) && len(needs) > 0 {
+			return true
+		}
+	}
+	for _, p := range u.found.Problems {
+		if _, ok := l.generated(to, p.Candidates); ok && isOf(p.Path) {
+			return true
+		}
+	}
+	return unit.kind == playbookKind && len(u.extra) > 0
+}
+
+// isKept says whether `# keep` holds on to any of an entry of `edges`.
+func isKept(entry *bzl.KeyValueExpr) bool {
+	if rule.ShouldKeep(entry) || rule.ShouldKeep(entry.Key) || rule.ShouldKeep(entry.Value) {
+		return true
+	}
+	list, _ := entry.Value.(*bzl.ListExpr)
+	if list != nil {
+		for _, one := range list.List {
+			if rule.ShouldKeep(one) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // target is the label of one file of a rule.
@@ -120,10 +186,27 @@ func (l *ansibleLang) target(rule label.Label, file string) label.Label {
 	return rule
 }
 
+// owner is the rule that has a target for a file.
+func (l *ansibleLang) owner(c *config.Config, ix *resolve.RuleIndex, file string) (label.Label, bool) {
+	if to, ok := l.find(c, ix, file); ok {
+		return to, true
+	}
+	pkg := l.tree.owner(file)
+	for dir := parent(file); isBelow(dir+"/", pkg); dir = parent(dir) {
+		if to, ok := l.find(c, ix, dir+"/"); ok && to.Pkg == pkg {
+			return to, true
+		}
+		if dir == "" {
+			break
+		}
+	}
+	return label.NoLabel, false
+}
+
 // fileLabel is the label by which a unit reads a file.
 // A file that refers to others needs a target that checks it. One that is only
-// read as text is named as a plain file: its target needs what the file runs, which
-// may be the unit itself.
+// read as text is named as a plain file if that target needs more than the file,
+// which may be the unit itself.
 func (l *ansibleLang) fileLabel(
 	c *config.Config, ix *resolve.RuleIndex, u *unit, from label.Label, file string, refers, isText bool,
 ) string {
@@ -134,18 +217,9 @@ func (l *ansibleLang) fileLabel(
 		return relative(from.Pkg, file)
 	}
 	pkg := l.tree.owner(file)
-	if to, ok := l.find(c, ix, file); ok && !isText {
+	if to, ok := l.owner(c, ix, file); ok && !(isText && l.needsMore(to, file)) {
 		l.see(u.settings, from, to)
 		return short(l.target(to, file), from)
-	}
-	for dir := parent(file); isBelow(dir+"/", pkg); dir = parent(dir) {
-		if to, ok := l.find(c, ix, dir+"/"); ok && to.Pkg == pkg && !(isText && runsRoles(relative(dir, file))) {
-			l.see(u.settings, from, to)
-			return short(l.target(to, file), from)
-		}
-		if dir == "" {
-			break
-		}
 	}
 	if refers && pkg != from.Pkg {
 		name := relative(pkg, file)
