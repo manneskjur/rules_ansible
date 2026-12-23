@@ -10,7 +10,7 @@ ansible_role(
         "root": "",
     },
     edges = {
-        "tasks/main.yml": ["//:shared.tasks/a.yml"],
+        "tasks/main.yml": ["//:tasks/a.yml"],
     },
     visibility = ["//visibility:public"],
 )

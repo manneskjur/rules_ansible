@@ -1,3 +1,0 @@
-- hosts: all
-  roles: [web]
-- import_playbook: other.yml

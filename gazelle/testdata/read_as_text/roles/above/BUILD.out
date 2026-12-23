@@ -1,16 +1,15 @@
 load("@rules_ansible//ansible:defs.bzl", "ansible_role")
 
+exports_files(["tasks/main.yml"])
+
 ansible_role(
-    name = "web",
+    name = "above",
     srcs = glob(
         ["**"],
         exclude = ["BUILD.bazel"],
     ),
-    anchors = {
-        "playbook_dir": "",
-    },
     edges = {
-        "tasks/main.yml": ["//:site.yml"],
+        "tasks/main.yml": ["//roles/web"],
     },
     visibility = ["//visibility:public"],
 )

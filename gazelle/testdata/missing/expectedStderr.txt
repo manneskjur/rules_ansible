@@ -1,8 +1,8 @@
-error: //:one: //roles/web can't use this, because its `visibility` leaves that out. If the Python extension writes that rule, add `# gazelle:python_visibility //roles/web:__pkg__` to the BUILD file of // or one above
-error: //lib/many: other packages read many/a.txt, many/b.txt, many/c.txt and 2 more here, but the package doesn't export them. Add `filegroup(name = "files", srcs = glob(["many/*"]), visibility = ["//visibility:public"])` to the BUILD file of //lib
+error: //:one: //roles/web can't use this, because its `visibility` leaves that out. If the Python extension writes that rule, add `# gazelle:python_visibility //roles/web:__pkg__` to the BUILD file of the repository's root or one above
+error: //lib/many: other packages read many/a.txt, many/b.txt, many/c.txt and 2 more here, but the package doesn't export them. Add `filegroup(name = "files", srcs = glob(["many/*"]), visibility = ["//roles/web:__pkg__"])` to the BUILD file of //lib
 error: lib/banner.j2: //roles/web reads this file, which refers to others, and no target checks those. Add `ansible_tasks(name = "shared", srcs = ["banner.j2"])` to the BUILD file of //lib
-error: lib/one.txt: other packages read this file, but its package doesn't export it. Add `exports_files(["one.txt"])` to the BUILD file of //lib
-error: named/loose.txt: other packages read this file, but its package doesn't export it. Add `exports_files(["loose.txt"])` to the BUILD file of //named
+error: lib/one.txt: other packages read this file, but its package doesn't export it. Add `exports_files(["one.txt"], visibility = ["//roles/web:__pkg__"])` to the BUILD file of //lib
+error: named/loose.txt: other packages read this file, but its package doesn't export it. Add `exports_files(["loose.txt"], visibility = ["//roles/web:__pkg__"])` to the BUILD file of //named
 error: roles/split/tasks: this package takes a part of the role roles/split away from its rule. Remove its BUILD file. For Python files, `# gazelle:python_extension disabled` in a BUILD file above keeps Gazelle from writing it again
 error: roles/web/library/ping.py: imports gone, and no rule is known to have it. Add `# gazelle:resolve py gone <label>` to a BUILD file, or `# gazelle:ignore gone` to the Python file if only the target host has it
 error: roles/web/library/ping.py: twice is in //:one and in //:two. Add `# gazelle:resolve py twice <label>` to a BUILD file with the one to use

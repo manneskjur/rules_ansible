@@ -1,0 +1,5 @@
+- hosts: all
+  roles: [web, above]
+  tasks:
+    - ansible.builtin.include_tasks: tasks/both.yml
+- import_playbook: other.yml

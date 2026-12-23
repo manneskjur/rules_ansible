@@ -1,0 +1,21 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_role")
+
+ansible_role(
+    name = "web",
+    srcs = glob(
+        ["**"],
+        exclude = ["BUILD.bazel"],
+    ),
+    anchors = {
+        "playbook_dir": "",
+    },
+    edges = {
+        "tasks/main.yml": [
+            "//:site.yml",
+            "//:tasks/both.yml",
+            "//roles/above:above.files/motd",
+            "//roles/above:tasks/main.yml",
+        ],
+    },
+    visibility = ["//visibility:public"],
+)

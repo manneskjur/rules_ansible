@@ -1,1 +1,0 @@
-- ansible.builtin.debug: {msg: "{{ lookup('ansible.builtin.file', playbook_dir + '/site.yml') | hash }}"}

@@ -2,6 +2,8 @@ load("@rules_ansible//ansible:defs.bzl", "ansible_config", "ansible_playbook", "
 
 # gazelle:ansible_anchor root
 
+exports_files(["tasks/a.yml"])
+
 ansible_playbook(
     name = "site",
     srcs = ["site.yml"],

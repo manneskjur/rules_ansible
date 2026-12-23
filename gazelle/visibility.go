@@ -117,14 +117,15 @@ func (l *ansibleLang) gather() {
 		text := fmt.Sprintf("%s: %s can't use this, because its `visibility` leaves that out", name, few(sortedKeys(l.hidden[name])))
 		if to, err := label.Parse(name); err == nil {
 			if r := l.targets[key(to.Pkg, to.Name)]; r != nil && strings.HasPrefix(r.Kind(), "py_") {
-				text += fmt.Sprintf(". If the Python extension writes that rule, add `# gazelle:python_visibility %s:__pkg__` to the BUILD file of //%s or one above",
-					sortedKeys(l.hidden[name])[0], to.Pkg)
+				text += fmt.Sprintf(". If the Python extension writes that rule, add `# gazelle:python_visibility %s:__pkg__` to %s or one above",
+					sortedKeys(l.hidden[name])[0], buildFile(to.Pkg))
 			}
 		}
 		l.problems[text] = problem{level: level}
 	}
 	type place struct{ pkg, dir string }
 	files, levels := map[place][]string{}, map[place]string{}
+	readers := map[place]map[string]bool{}
 	for file, one := range l.unexported {
 		pkg := one.pkg
 		where := place{pkg, parent(file)}
@@ -134,25 +135,41 @@ func (l *ansibleLang) gather() {
 			levels[where] = "warning"
 		}
 		files[where] = append(files[where], relative(pkg, file))
+		if readers[where] == nil {
+			readers[where] = map[string]bool{}
+		}
+		for reader := range one.readers {
+			readers[where][reader] = true
+		}
 	}
 	for where, names := range files {
 		sort.Strings(names)
-		text := ""
+		text, visibility := "", "//visibility:public"
+		if found := sortedKeys(readers[where]); len(found) == 1 {
+			visibility = found[0] + ":__pkg__"
+		}
 		if len(names) == 1 {
-			text = fmt.Sprintf("%s: other packages read this file, but its package doesn't export it. Add `exports_files([%q])` to the BUILD file of //%s",
-				join(where.pkg, names[0]), names[0], where.pkg)
+			text = fmt.Sprintf("%s: other packages read this file, but its package doesn't export it. Add `exports_files([%q], visibility = [%q])` to %s",
+				join(where.pkg, names[0]), names[0], visibility, buildFile(where.pkg))
 		} else {
 			glob := "*"
 			if dir := relative(where.pkg, where.dir); where.dir != where.pkg {
 				glob = dir + "/*"
 			}
 			text = fmt.Sprintf("%s: other packages read %s here, but the package doesn't export them. Add `filegroup(name = \"files\", srcs = glob([%q]),"+
-				" visibility = [\"//visibility:public\"])` to the BUILD file of //%s",
-				"//"+where.dir, few(names), glob, where.pkg)
+				" visibility = [%q])` to %s",
+				"//"+where.dir, few(names), glob, visibility, buildFile(where.pkg))
 		}
 		l.problems[text] = problem{level: levels[where]}
 	}
 	l.hidden, l.unexported = map[string]map[string]bool{}, map[string]unexported{}
+}
+
+func buildFile(pkg string) string {
+	if pkg == "" {
+		return "the BUILD file of the repository's root"
+	}
+	return "the BUILD file of //" + pkg
 }
 
 // few names the first of many.
@@ -166,6 +183,7 @@ func few(names []string) string {
 // unexported is a file that other packages read but can't.
 type unexported struct {
 	pkg     string
+	readers map[string]bool
 	isError bool
 }
 

@@ -103,10 +103,11 @@ func short(to, from label.Label) string {
 	return to.Rel(from.Repo, from.Pkg).String()
 }
 
-// isPlaybook says whether a file is the playbook of a rule.
-func (l *ansibleLang) isPlaybook(rule label.Label, file string) bool {
-	unit := l.units[key(rule.Pkg, rule.Name)]
-	return unit != nil && unit.playbook == file
+// runsRoles says whether a file of a role, by its place there, can run others.
+// The targets of the rest can't need what reads them.
+func runsRoles(file string) bool {
+	section, _, _ := strings.Cut(file, "/")
+	return section == "tasks" || section == "handlers" || section == "meta"
 }
 
 // target is the label of one file of a rule.
@@ -120,9 +121,9 @@ func (l *ansibleLang) target(rule label.Label, file string) label.Label {
 }
 
 // fileLabel is the label by which a unit reads a file.
-// A file that refers to others needs a target that checks it. One that is read as
-// text doesn't, and the target of a playbook needs the roles that it runs, one of
-// which may be the unit itself.
+// A file that refers to others needs a target that checks it. One that is only
+// read as text is named as a plain file: its target needs what the file runs, which
+// may be the unit itself.
 func (l *ansibleLang) fileLabel(
 	c *config.Config, ix *resolve.RuleIndex, u *unit, from label.Label, file string, refers, isText bool,
 ) string {
@@ -133,12 +134,12 @@ func (l *ansibleLang) fileLabel(
 		return relative(from.Pkg, file)
 	}
 	pkg := l.tree.owner(file)
-	if to, ok := l.find(c, ix, file); ok && !(isText && l.isPlaybook(to, file)) {
+	if to, ok := l.find(c, ix, file); ok && !isText {
 		l.see(u.settings, from, to)
 		return short(l.target(to, file), from)
 	}
 	for dir := parent(file); isBelow(dir+"/", pkg); dir = parent(dir) {
-		if to, ok := l.find(c, ix, dir+"/"); ok && to.Pkg == pkg {
+		if to, ok := l.find(c, ix, dir+"/"); ok && to.Pkg == pkg && !(isText && runsRoles(relative(dir, file))) {
 			l.see(u.settings, from, to)
 			return short(l.target(to, file), from)
 		}
@@ -150,7 +151,7 @@ func (l *ansibleLang) fileLabel(
 		name := relative(pkg, file)
 		l.report(u.settings, problem{"error", file, fmt.Sprintf(
 			"//%s reads this file, which refers to others, and no target checks those. Add `ansible_tasks(name = \"shared\", srcs = [%q])`"+
-				" to the BUILD file of //%s", from.Pkg, name, pkg)})
+				" to %s", from.Pkg, name, buildFile(pkg))})
 		// That target also settles who can use the file.
 		quiet := *u.settings
 		quiet.validate = "none"
@@ -214,7 +215,13 @@ func (l *ansibleLang) plainLabel(s *settings, from label.Label, pkg, file string
 	}
 	if best == label.NoLabel {
 		if s.validate != "none" {
-			l.unexported[file] = unexported{pkg, s.validate == "error"}
+			one, ok := l.unexported[file]
+			if !ok {
+				one = unexported{pkg: pkg, readers: map[string]bool{}}
+			}
+			one.readers["//"+from.Pkg] = true
+			one.isError = one.isError || s.validate == "error"
+			l.unexported[file] = one
 		}
 		return to.String()
 	}

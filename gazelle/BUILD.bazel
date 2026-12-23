@@ -11,8 +11,8 @@ CASES = [
     "lint",
     "maintained",
     "missing",
-    "playbook_text",
     "project",
+    "read_as_text",
     "warned",
 ]
 
