@@ -11,3 +11,7 @@
     - roles/runner/tests/play.yml
     - roles/runner/tests/test.yml
     - varied/bare.yml
+    - roles/by_variable/tasks/main.yml
+    - roles/by_key/tasks/main.yml
+    - roles/without_variable/tasks/main.yml
+    - roles/with_kept/tasks/main.yml

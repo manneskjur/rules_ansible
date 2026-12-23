@@ -105,7 +105,8 @@ func short(to, from label.Label) string {
 }
 
 // needsMore says whether the target of a file of a rule needs anything besides the
-// rule's own files. If so, it may need what reads the file.
+// rule's own files. If so, it may need what reads the file. The Python libraries in
+// `deps` don't count: only one with Ansible targets in its own `data` could need that.
 func (l *ansibleLang) needsMore(to label.Label, file string) bool {
 	name := key(to.Pkg, to.Name)
 	unit := l.units[name]
@@ -116,20 +117,25 @@ func (l *ansibleLang) needsMore(to label.Label, file string) bool {
 	isOf := func(one string) bool { return one == file || unit.playbook == file }
 	for _, attribute := range []string{"edges", "dynamic"} {
 		value := unit.rule.Attr(attribute)
-		dict, isRead := value.(*bzl.DictExpr)
-		if value != nil && !isRead {
-			return true
-		}
 		if value == nil {
 			continue
+		}
+		// This run writes the edges anew, apart from those to keep.
+		isNew := attribute == "edges" && l.analyzed[name] != nil &&
+			!rule.ShouldKeep(&bzl.StringExpr{Comments: *unit.rule.AttrComments(attribute)})
+		dict, isRead := value.(*bzl.DictExpr)
+		if !isRead {
+			if isNew {
+				continue
+			}
+			return true
 		}
 		for _, entry := range dict.List {
 			text, ok := entry.Key.(*bzl.StringExpr)
 			if !ok {
 				return true
 			}
-			// This run writes the edges anew, apart from those to keep.
-			if attribute == "edges" && l.analyzed[name] != nil && !isKept(entry) {
+			if isNew && !isKept(entry) {
 				continue
 			}
 			one, _, _ := strings.Cut(text.Value, "::")
