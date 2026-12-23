@@ -14,12 +14,6 @@ def _lines(path: str) -> list[str]:
     return Path(path).read_text(encoding="utf-8").splitlines()
 
 
-def _extract(output: str, name: str, file: str, *anchors: str) -> None:
-    """Write the references of `file`, whose place in the staged tree is `name`."""
-    found = extract.extract(name, Path(file).read_bytes(), list(anchors))
-    Path(output).write_text(extract.dump({name: found}), encoding="utf-8")
-
-
 def _index(output: str, name: str, directory: str, files: str, runtime: str = "") -> None:
     """Write the index of the collection `name`, whose `files` are listed below `directory`."""
     prefix = "" if directory == "." else f"{directory}/"
@@ -32,18 +26,19 @@ def _index(output: str, name: str, directory: str, files: str, runtime: str = ""
 def _check(marker: str, specification: str, *inputs: str) -> None:
     """Compare the edges of `specification` with what the content refers to.
 
-    `inputs` are the references of files, then the indexes of collections, then
-    the files that `plain` names. Those are only read if something loads them.
+    `inputs` are the target's own files, then those of `outside`, which other
+    targets have, then the indexes of collections.
     """
     data = json.loads(Path(specification).read_text(encoding="utf-8"))
-    end = len(inputs) - len(data["plain"])
-    plain = dict(zip(data["plain"], map(Path, inputs[end:]), strict=True))
-    files = extract.Files(plain, list(data["anchors"]))
-    for path in inputs[: data["references"]]:
-        files.update(extract.read(Path(path)))
-    indexes = {
-        one.name: one for one in map(index.Index.load, map(Path, inputs[data["references"] : end]))
-    }
+    names = {path: tuple(data["anchors"]) for path in data["covered"] + data["meta"]}
+    names |= {one["path"]: tuple(one["anchors"]) for one in data["outside"]}
+    files = extract.Files(
+        {
+            path: (Path(source), anchors)
+            for (path, anchors), source in zip(names.items(), inputs[: len(names)], strict=True)
+        }
+    )
+    indexes = {one.name: one for one in map(index.Index.load, map(Path, inputs[len(names) :]))}
     problems = check.Checker(check.Unit.load(data), files, indexes).check()
     if problems:
         sys.exit(
@@ -53,13 +48,14 @@ def _check(marker: str, specification: str, *inputs: str) -> None:
     Path(marker).touch()
 
 
-def _supplied(marker: str, specification: str, references: str, *inputs: str) -> None:
+def _supplied(marker: str, specification: str, reference: str, *inputs: str) -> None:
     """Compare how a reference reads the files in `supplies` with who checks them.
 
-    `references` are those of the file that has the reference.
+    `reference` is the file that has the reference.
     """
     data = json.loads(Path(specification).read_text(encoding="utf-8"))
-    ((reader, file),) = extract.read(Path(references)).items()
+    reader = data["reader"]
+    file = extract.extract(reader, Path(reference).read_bytes(), tuple(data["reader_anchors"]))
     contents = check.contents_of(file, f"{reader}::{data['reference']}")
     problems = []
     for one, source in zip(data["files"], map(Path, inputs), strict=True) if contents else ():
@@ -68,7 +64,7 @@ def _supplied(marker: str, specification: str, references: str, *inputs: str) ->
             name = one["path"]
             if path != source:
                 name = f"{name}/{path.relative_to(source).as_posix()}"
-            found = extract.extract(name, path.read_bytes(), data["anchors"])
+            found = extract.extract(name, path.read_bytes(), tuple(data["anchors"]))
             taken = None
             if one["checked"]:
                 taken = check.content_of(name, one["role"], one["kinds"]) or check.guess_content(
@@ -90,7 +86,7 @@ def _supplied(marker: str, specification: str, references: str, *inputs: str) ->
     Path(marker).touch()
 
 
-COMMANDS = {"check": _check, "extract": _extract, "index": _index, "supplied": _supplied}
+COMMANDS = {"check": _check, "index": _index, "supplied": _supplied}
 
 
 def _run(arguments: list[str]) -> str | None:

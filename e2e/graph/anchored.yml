@@ -1,0 +1,10 @@
+- name: Only checked, never run
+  hosts: webservers
+  roles:
+    - anchored
+  tasks:
+    - name: Copy a file of the role
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/roles/anchored/files/page.yml"
+        dest: /tmp/page.yml
+        mode: "0644"

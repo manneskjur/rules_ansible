@@ -4,7 +4,7 @@ import unittest
 
 from rules_ansible.resolver.documents import ContentError
 from rules_ansible.resolver.expressions import ANCHOR, WILD
-from rules_ansible.resolver.references import Extractor, Reference
+from rules_ansible.resolver.references import Extractor
 
 
 def show(name: str) -> str:
@@ -399,17 +399,6 @@ class ReferencesTest(unittest.TestCase):
                 self.assertEqual((found.names, found.text), (None, reference))
         text = "- action: {module: script, _raw_params: x.sh one}"
         self.assertEqual(self.names(text), [("file", ["x.sh"])])
-
-    def test_references_survive_json(self):
-        text = """
-            - include_role: {name: a, tasks_from: b}
-              collections: [c.d]
-            - template: {src: a.j2, dest: /x}
-            - import_tasks: '{{ x }}'
-        """
-        for reference in extract("tasks", text):
-            data = json.loads(json.dumps(reference.to_json()))
-            self.assertEqual(Reference.from_json(data), reference)
 
     def test_encrypted_and_unsafe_values_say_nothing(self):
         text = """

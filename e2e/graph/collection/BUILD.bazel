@@ -5,6 +5,7 @@ ansible_collection(
     srcs = [
         "galaxy.yml",
         "plugins/filter/twice.py",
+        "plugins/modules/hello.py",
     ],
     collection = "tools",
     namespace = "acme",

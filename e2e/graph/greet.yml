@@ -1,0 +1,12 @@
+- name: A task file that needs the role's meta to be understood
+  hosts: webservers
+  gather_facts: false
+  tasks:
+    - name: Greet
+      ansible.builtin.include_role:
+        name: greeter
+        tasks_from: greet
+
+    - name: The module ran
+      ansible.builtin.assert:
+        that: greeter_said.text == 'hello'
