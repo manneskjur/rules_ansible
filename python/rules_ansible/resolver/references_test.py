@@ -360,7 +360,8 @@ class ReferencesTest(unittest.TestCase):
                 "a.b"
             ],
             f"- command: {{argv: ['{python}', -m, '{{{{ m }}}}']}}": [None],
-            '- command: {argv: \'{{ [ansible_playbook_python, "-m", "a"] | f }}\'}': [None],
+            """- command: {argv: '{{ [ansible_playbook_python, "-m", "a"] + x }}'}""": ["a"],
+            """- command: {argv: '{{ f(ansible_playbook_python) + ["-m", "a"] }}'}""": [None],
             f"- command: '{python} -c \"import a\" -m b'": [],
             f"- command: '{python} run.py -m b'": [],
             "- command: python3 -m a.b": [],
