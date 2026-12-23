@@ -186,13 +186,29 @@ def shows(expression: str) -> dict:
     return {**message("ROLE", expression), "ignore_errors": True}
 
 
-def renders(source: str) -> list[dict]:
-    """Tasks that print a rendered template."""
-    target = "{{ playbook_dir }}/out-ROLE"
+# What a dry run of `copy` and `template` asks the target: there is no such file.
+# The real modules start Python each time, which was most of this test's time.
+MODULES = {
+    "library/stat": """#!/bin/sh\necho '{"stat": {"exists": false}}'\n""",
+    "library/file": """#!/bin/sh\necho '{"state": "absent"}'\n""",
+}
+
+
+def writes(action: str, source: str) -> list[dict]:
+    """Tasks that print what `copy` or `template` would write.
+
+    A dry run finds and renders the source on the controller as any run does. On
+    the target it only looks at the destination, for which `MODULES` are enough.
+    """
     return [
-        {"copy": {"content": "", "dest": target}},
-        {"template": {"src": source, "dest": target}, "ignore_errors": True},
-        message("ROLE", "{{ lookup('file', playbook_dir ~ '/out-ROLE') }}"),
+        {
+            action: {"src": source, "dest": "{{ playbook_dir }}/out-ROLE"},
+            "check_mode": True,
+            "diff": True,
+            "ignore_errors": True,
+            "register": "written",
+        },
+        message("ROLE", "{{ (written.diff | default([{}], true) | first).after | default('') }}"),
     ]
 
 
@@ -213,14 +229,7 @@ CASES = {
         "tasks/sub/go.yml",
         {
             **SUB,
-            "tasks/sub/go.yml": [
-                {"copy": {"content": "", "dest": "{{ playbook_dir }}/out-ROLE"}},
-                {
-                    "copy": {"src": "x", "dest": "{{ playbook_dir }}/out-ROLE"},
-                    "ignore_errors": True,
-                },
-                message("ROLE", "{{ lookup('file', playbook_dir ~ '/out-ROLE') }}"),
-            ],
+            "tasks/sub/go.yml": writes("copy", "x"),
         },
         ["files/x", "x", "tasks/x", "tasks/sub/files/x", "tasks/sub/x"],
         ["files/x", "x"],
@@ -254,7 +263,7 @@ CASES = {
     ),
     "a lookup in a template": Case(
         "templates/t.j2",
-        {MAIN: renders("t.j2"), "templates/t.j2": LOOKUP},
+        {MAIN: writes("template", "t.j2"), "templates/t.j2": LOOKUP},
         ["files/x", "x", "tasks/files/x", "tasks/x", "templates/files/x", "templates/x"],
         ["files/x", "x"],
     ),
@@ -266,14 +275,14 @@ CASES = {
     ),
     "a template's include": Case(
         "templates/sub/t.j2",
-        {MAIN: renders("sub/t.j2"), "templates/sub/t.j2": "{% include 'x' %}"},
+        {MAIN: writes("template", "sub/t.j2"), "templates/sub/t.j2": "{% include 'x' %}"},
         ["templates/x", "x", "tasks/x", "templates/sub/x", "templates/sub/templates/x"],
         ["templates/x", "x"],
     ),
     "an include of an included template": Case(
         "templates/other/u.j2",
         {
-            MAIN: renders("sub/t.j2"),
+            MAIN: writes("template", "sub/t.j2"),
             "templates/sub/t.j2": "{% include 'other/u.j2' %}",
             "templates/other/u.j2": "{% include 'x' %}",
         },
@@ -298,24 +307,14 @@ CASES = {
     "first_found for a template": Case(
         MAIN,
         {
-            MAIN: [
-                {"copy": {"content": "", "dest": "{{ playbook_dir }}/out-ROLE"}},
-                {
-                    "template": {
-                        "src": "{{ lookup('first_found', ['x']) }}",
-                        "dest": "{{ playbook_dir }}/out-ROLE",
-                    },
-                    "ignore_errors": True,
-                },
-                message("ROLE", "{{ lookup('file', playbook_dir ~ '/out-ROLE') }}"),
-            ]
+            MAIN: writes("template", "{{ lookup('first_found', ['x']) }}"),
         },
         ["files/x", "x", "templates/x"],
         ["templates/x", "x"],
     ),
     "first_found in a template": Case(
         "templates/t.j2",
-        {MAIN: renders("t.j2"), "templates/t.j2": FIRST},
+        {MAIN: writes("template", "t.j2"), "templates/t.j2": FIRST},
         ["files/x", "x", "templates/x"],
         ["templates/x", "x"],
     ),
@@ -368,7 +367,7 @@ class CheckSearchTest(PlaybookTest):
             return json.dumps({"which": path}) if case.variables else path
 
         everywhere = {path: place(path) for path in shared}
-        expected, files, plays = {}, dict(everywhere), []
+        expected, files, plays = {}, everywhere | MODULES, []
         for index, chosen in enumerate(subsets(case.places)):
             role = f"r{index}"
             own = {f"roles/{role}/{path}": text(t, role) for path, t in case.files.items()}
