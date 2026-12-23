@@ -120,6 +120,7 @@ You don't have to write these by hand. The [Gazelle extension](gazelle/README.md
 | `//roles/web:web.tasks/install.yml` | A task that includes this file by its path |
 | `//roles/web:web.context` and `//roles/web:web.tasks/install.yml` | A task that runs the role with `tasks_from: install` |
 | `//roles/web:web.all` | Something that reads the whole role |
+| `//:site.all` | Nothing. `bazel build //...` checks all `srcs` of a playbook that has several |
 
 `web.context` is what the role loads whichever task file runs: its main defaults, vars, handlers and meta, and its plugins. Two roles may run each other's task files, as long as no task file ends up needing itself. If one does, Bazel reports the cycle.
 
@@ -259,7 +260,7 @@ Any rule that provides the `PyInfo` of [rules_py](https://github.com/aspect-buil
 - Files that `edges` leaves out of a directory in another package, if no role or other rule of this ruleset has them. If a task copies the directory or globs it, the check knows only of the files that you named. Name a `filegroup` that globs the whole directory instead.
 - A path below a directory that another file's variable holds. If `set_fact`, a role default or an include's `vars` sets `here` to `{{ role_path }}`, then `{{ here }}/files/x` in a command isn't seen as a path. Join it to `role_path` itself.
 - A filter or test plugin that opens files.
-- A playbook inside a role, such as the `tests/test.yml` that `ansible-galaxy init` writes. Ansible never loads `tests/` or `molecule/` when it runs the role, so the check skips them.
+- A playbook inside a role, such as the `tests/test.yml` that `ansible-galaxy init` writes. Ansible never loads `tests/` or `molecule/` when it runs the role, so the check skips it. A list of tasks there is checked like any other.
 - Whether a handler that `notify` names exists ([#3](https://github.com/manneskjur/rules_ansible/issues/3)).
 - Whether `supplies` names the right files, if the caller's `vars` set the name literally ([#4](https://github.com/manneskjur/rules_ansible/issues/4)).
 - What a `PYTHONPATH` from the environment adds to the libraries that a task imports ([#9](https://github.com/manneskjur/rules_ansible/issues/9)).

@@ -198,7 +198,7 @@ class Generator(Checker):
         self._level = "error"
 
     def generate(self) -> dict[str, Any]:
-        self._guess_rest(self._follow(self._placed()))
+        self._read_all()
         return {
             "needs": {
                 path: [needs[key] for key in sorted(needs)]

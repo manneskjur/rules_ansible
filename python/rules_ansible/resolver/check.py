@@ -231,15 +231,20 @@ class Checker:
         return key.removeprefix(f"{self.unit.package}/") if self.unit.package else key
 
     def check(self) -> list[str]:
+        read = self._read_all()
+        self._dynamic()
+        self._stale(read)
+        return self.problems
+
+    def _read_all(self) -> set[str]:
+        """Check every covered file that Ansible can load. Return their paths."""
         kinds = self._placed()
         entry = self.unit.entry
         if entry and entry not in kinds:
             kinds |= self._guessed({entry})
         read = self._follow(kinds)
-        read |= self._guess_rest(read)
-        self._dynamic()
-        self._stale(read)
-        return self.problems
+        # What nothing includes has a target, too.
+        return read | self._follow(self._guessed(self.unit.covered - read))
 
     def _placed(self) -> dict[str, str]:
         """What the covered files hold whose place says so."""
@@ -257,10 +262,6 @@ class Checker:
             if (file := self.files.get(path))
             and (kind := guess_content(path, self.unit.role, file))
         }
-
-    def _guess_rest(self, read: set[str]) -> set[str]:
-        """Check the files that nothing includes, each of which has a target, too."""
-        return self._follow(self._guessed(self.unit.covered - read))
 
     def _follow(self, kinds: dict[str, str]) -> set[str]:
         """Check files of these kinds and all that they include. Return their paths."""
