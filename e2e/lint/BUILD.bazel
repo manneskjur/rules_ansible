@@ -1,0 +1,97 @@
+load(
+    "@rules_ansible//ansible:defs.bzl",
+    "ansible_config",
+    "ansible_inventory",
+    "ansible_lint_config",
+    "ansible_lint_test",
+    "ansible_playbook",
+    "ansible_tasks",
+    "ansible_test",
+)
+
+ansible_config(
+    name = "config",
+    src = "ansible.cfg",
+)
+
+ansible_lint_config(
+    name = "lint_config",
+    src = ".ansible-lint",
+    config = ":config",
+    data = [".yamllint"] + glob(["lint_rules/*.py"]),
+    visibility = ["//visibility:public"],
+    deps = ["//lib:loud"],
+)
+
+ansible_playbook(
+    name = "site",
+    srcs = ["site.yml"],
+    edges = {"site.yml": ["//roles/app"]},
+    vars = glob(["group_vars/**"]),
+    visibility = ["//visibility:public"],
+)
+
+ansible_playbook(
+    name = "database",
+    srcs = ["database.yml"],
+    edges = {"database.yml": [
+        "//roles/app_db",
+        ":site",
+    ]},
+)
+
+ansible_tasks(
+    name = "shared",
+    srcs = ["shared/tasks/announce.yml"],
+    visibility = ["//visibility:public"],
+)
+
+ansible_inventory(
+    name = "inventory",
+    srcs = ["inventory/hosts.yml"],
+    vars = glob(["inventory/group_vars/**"]),
+)
+
+[
+    ansible_lint_test(
+        name = target + "_lint_test",
+        config = ":lint_config",
+        target = target,
+    )
+    for target in [
+        "database",
+        "inventory",
+        "shared",
+        "site",
+    ]
+]
+
+# The same content in one run, which lint_check.py compares with the tests above.
+ansible_test(
+    name = "everything_test",
+    srcs = [
+        ".ansible-lint",
+        ".yamllint",
+    ] + glob(["lint_rules/*.py"]),
+    args = [
+        "--offline",
+        "site.yml",
+        "database.yml",
+        "group_vars",
+        "inventory",
+        "roles",
+        "shared",
+    ],
+    config = ":config",
+    python_deps = ["//lib:loud"],
+    tool = "ansible-lint",
+    deps = [
+        ":database",
+        ":inventory",
+        ":shared",
+        ":site",
+        "//roles/app:app.all",
+        "//roles/app_db:app_db.all",
+        "//roles/base:base.all",
+    ],
+)

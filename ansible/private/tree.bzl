@@ -7,34 +7,36 @@ load(":controller.bzl", "controller_python", "refuse_libraries")
 load(":libraries.bzl", "PYTHON_LIBRARY", "merge_libraries", "python_programs")
 load(":resolver.bzl", "RESOLVER")
 
-def _runfile(file, workspace):
+def runfile_path(file, workspace):
     return file.short_path[3:] if file.short_path.startswith("../") else workspace + "/" + file.short_path
 
 def _pair(pair):
     return "%s\t%s" % pair
 
-def _ansible_tree_impl(ctx):
-    refuse_libraries(ctx.label, "srcs", ctx.attr.srcs)
-    config = [ctx.attr.config] if ctx.attr.config else []
-    info = merge_ansible_infos(
-        ansible_infos(ctx.attr.deps + ctx.attr.srcs + config),
-        files = ctx.files.executables,
-        executables = ctx.files.executables,
-        python = ctx.attr.python_deps,
-    )
-    info, checked = supply(ctx, info, ctx.attr.supplies)
-    require_met(ctx.label, info)
+def tree_providers(ctx, info, checked, inputs = depset(), more = []):
+    """Writes the manifest of a staged tree.
+
+    Args:
+      ctx: the context of the rule.
+      info: the AnsibleInfo to stage.
+      checked: outputs of the actions that check it.
+      inputs: depset of other files to have in the runfiles.
+      more: (kind, Files or strings, function that gives the text for each or None for its runfiles path) for other lines.
+
+    Returns:
+      The providers of a target that the launcher takes as its tree.
+    """
     workspace = ctx.workspace_name
 
     def runfile(file):
-        return _runfile(file, workspace)
+        return runfile_path(file, workspace)
 
     # A library's own packages stay importable where Bazel puts them.
     def own_runfile(file):
-        return None if file.short_path.startswith("../") else _runfile(file, workspace)
+        return None if file.short_path.startswith("../") else runfile_path(file, workspace)
 
     def collections_directory(file):
-        return _runfile(file, workspace).partition("/ansible_collections/")[0]
+        return runfile_path(file, workspace).partition("/ansible_collections/")[0]
 
     lines = ctx.actions.args()
     lines.set_param_file_format("multiline")
@@ -47,6 +49,8 @@ def _ansible_tree_impl(ctx):
     lines.add_all(info.roles, map_each = _pair, format_each = "role\t%s")
     libraries = info.python.to_list()
     lines.add_all(depset(transitive = [library.imports for library in libraries]), format_each = "import\t%s")
+    for kind, values, map_each in more:
+        lines.add_all(values, map_each = map_each or runfile, format_each = kind + "\t%s", allow_closure = True)
     manifest = ctx.actions.declare_file(ctx.label.name + ".tree")
     ctx.actions.write(manifest, lines)
     return [
@@ -54,9 +58,22 @@ def _ansible_tree_impl(ctx):
         OutputGroupInfo(_validation = depset(checked)),
         DefaultInfo(
             files = depset([manifest]),
-            runfiles = ctx.runfiles([manifest], transitive_files = depset(transitive = [info.files, info.collections, info.runfiles])),
+            runfiles = ctx.runfiles([manifest], transitive_files = depset(transitive = [inputs, info.files, info.collections, info.runfiles])),
         ),
     ] + merge_libraries(libraries)
+
+def _ansible_tree_impl(ctx):
+    refuse_libraries(ctx.label, "srcs", ctx.attr.srcs)
+    config = [ctx.attr.config] if ctx.attr.config else []
+    info = merge_ansible_infos(
+        ansible_infos(ctx.attr.deps + ctx.attr.srcs + config),
+        files = ctx.files.executables,
+        executables = ctx.files.executables,
+        python = ctx.attr.python_deps,
+    )
+    info, checked = supply(ctx, info, ctx.attr.supplies)
+    require_met(ctx.label, info)
+    return tree_providers(ctx, info, checked)
 
 ansible_tree_rule = rule(
     implementation = _ansible_tree_impl,

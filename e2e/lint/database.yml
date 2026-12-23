@@ -1,0 +1,9 @@
+---
+- name: Install only the database
+  hosts: all
+  gather_facts: false
+  roles:
+    - app_db
+
+- name: Install the rest
+  ansible.builtin.import_playbook: site.yml

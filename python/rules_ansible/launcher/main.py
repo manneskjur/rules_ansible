@@ -10,7 +10,7 @@ from pathlib import Path
 
 from python.runfiles import Runfiles
 
-from rules_ansible.launcher import programs
+from rules_ansible.launcher import lint, programs
 from rules_ansible.launcher.tree import Tree
 
 
@@ -18,7 +18,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--tool", required=True, choices=sorted(programs.PROGRAMS))
     parser.add_argument("--tree", required=True)
-    parser.add_argument("--mode", required=True, choices=("run", "test"))
+    parser.add_argument("--mode", required=True, choices=("run", "test", "lint"))
     parser.add_argument("--config")
     parser.add_argument("--directory", default="")
     parser.add_argument("--any-modes", action="store_true")
@@ -39,7 +39,7 @@ def main() -> None:
     imports = [str(runfiles.Rlocation(path)) for path in tree.imports]
     sys.path += [path for path in imports if path not in sys.path and os.path.isdir(path)]
     collections = [find(path) for path in tree.collections]
-    if options.mode == "test":
+    if options.mode != "run":
         _test(options, tree, find, collections, arguments)
     elif tree.roots:
         sys.exit(
@@ -78,6 +78,7 @@ def _test(options, tree: Tree, find, collections: list[Path], arguments: list[st
         print(f"rules_ansible: {message}", file=sys.stderr)
     if any(root.startswith("ansible_collections/") for root in tree.roots.values()):
         collections = [stage, *collections]
+    options.config = options.config or tree.config
     config = stage / tree.staged_path(options.config) if options.config else None
     programs.use_private_python(scratch / "python")
     interpreter, reason = programs.choose_interpreter(os.environ, config)
@@ -93,6 +94,8 @@ def _test(options, tree: Tree, find, collections: list[Path], arguments: list[st
     sys.dont_write_bytecode = True
     _add_programs(scratch)
     programs.ensure_utf8(os.environ)
+    if options.mode == "lint":
+        lint.run(tree, stage, arguments)
     directory = stage / options.directory
     directory.mkdir(parents=True, exist_ok=True)
     os.chdir(directory)

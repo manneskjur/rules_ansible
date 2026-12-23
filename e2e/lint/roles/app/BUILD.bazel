@@ -1,0 +1,23 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_lint_test", "ansible_role")
+
+ansible_role(
+    name = "app",
+    srcs = glob(
+        ["**"],
+        exclude = ["BUILD.bazel"],
+    ),
+    edges = {
+        "tasks/finish.yml": ["//:shared.shared/tasks/announce.yml"],
+        "tasks/main.yml": [
+            "//roles/app_db",
+            "tasks/finish.yml",
+        ],
+    },
+    visibility = ["//visibility:public"],
+)
+
+ansible_lint_test(
+    name = "lint_test",
+    config = "//:lint_config",
+    target = ":app.all",
+)

@@ -1,8 +1,9 @@
 """Providers of the Ansible rules."""
 
-def _ansible_info(files = None, executables = None, collections = None, python = None, readers = None, roles = None, roots = None, runfiles = None, unmet = []):
+def _ansible_info(files = None, checks = None, executables = None, collections = None, python = None, readers = None, roles = None, roots = None, runfiles = None, unmet = []):
     empty = depset()
     return {
+        "checks": checks or empty,
         "collections": collections or empty,
         "executables": executables or empty,
         "files": files or empty,
@@ -23,6 +24,7 @@ A file's place in the staged tree is its workspace-relative path, or
 `external/<repository>/<path>` for another repository's, unless one of `roots`
 moves the directory it is in.""",
     fields = {
+        "checks": "depset of File: the outputs of the actions that check the edges of `files`.",
         "collections": "depset of File: files of fetched collections, whose repositories already have the `ansible_collections/<namespace>/<name>` layout.",
         "executables": "depset of File: the members of `files` staged with mode 0755. All others get 0644, whatever their mode in the checkout.",
         "files": "depset of File: the content to stage.",
@@ -46,6 +48,14 @@ AnsibleEntryInfo = provider(
         "role": "string: the role's directory in the staged tree, or None.",
         "unit": "struct(name, files, anchors): the role, playbook or the like that it belongs to, with the staged paths of all its files, and the variables that hold a directory there.",
         "role_name": "string: the name that finds the role from another repository, or None.",
+    },
+)
+
+AnsibleLintConfigInfo = provider(
+    doc = "How a project runs ansible-lint.",
+    fields = {
+        "config": "File: the `ansible.cfg`, or None.",
+        "src": "File: the project's configuration of ansible-lint.",
     },
 )
 

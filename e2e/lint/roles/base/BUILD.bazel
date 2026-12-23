@@ -1,0 +1,17 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_lint_test", "ansible_role")
+
+ansible_role(
+    name = "base",
+    srcs = glob(
+        ["**"],
+        exclude = ["BUILD.bazel"],
+    ),
+    edges = {"tasks/main.yml": ["tasks/platform.yml"]},
+    visibility = ["//visibility:public"],
+)
+
+ansible_lint_test(
+    name = "lint_test",
+    config = "//:lint_config",
+    target = ":base.all",
+)

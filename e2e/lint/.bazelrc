@@ -1,0 +1,3 @@
+common --lockfile_mode=off
+test --test_output=errors
+common --@rules_py//py:python_version=3.13

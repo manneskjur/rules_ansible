@@ -1,0 +1,15 @@
+---
+- name: Prepare the host
+  ansible.builtin.import_role:
+    name: base
+
+- name: Write the settings
+  ansible.builtin.template:
+    src: db.conf.j2
+    dest: /tmp/db.conf
+    mode: "0644"
+
+- name: Finish as the app does
+  ansible.builtin.include_role:
+    name: app
+    tasks_from: finish

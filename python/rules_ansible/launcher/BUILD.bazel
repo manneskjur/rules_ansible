@@ -8,6 +8,7 @@ py_library(
     name = "launcher",
     srcs = [
         "__init__.py",
+        "lint.py",
         "programs.py",
         "tree.py",
     ],
@@ -56,4 +57,13 @@ py_test(
         ":launcher",
         "//ansible:current",
     ],
+)
+
+py_test(
+    name = "lint_test",
+    size = "small",
+    srcs = ["lint_test.py"],
+    python_version = PYTHON_VERSION,
+    target_compatible_with = NOT_WINDOWS,
+    deps = [":launcher"],
 )

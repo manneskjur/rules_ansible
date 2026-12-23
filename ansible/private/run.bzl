@@ -58,13 +58,27 @@ def _program(rule, name, tool, deps, srcs, executables, config, supplies, option
         visibility = ["//visibility:private"],
         target_compatible_with = NOT_WINDOWS,
     )
-    tree = ":%s.files" % name
     if config:
         options = options + ["--config=$(rlocationpath %s)" % config]
+    run_tree(rule, name, tool, ":%s.files" % name, [config] if config else [], options, tool_args, kwargs)
+
+def run_tree(rule, name, tool, tree, data, options, tool_args, kwargs):
+    """Declares a target that runs a program on a staged tree.
+
+    Args:
+      rule: `ansible_program` or `ansible_program_test`.
+      name: the target's name.
+      tool: the program.
+      tree: the label of the tree.
+      data: labels that `options` need.
+      options: options of the launcher.
+      tool_args: the program's arguments.
+      kwargs: other attributes of the target.
+    """
     rule(
         name = name,
         args = ["--tool=" + tool, "--tree=$(rlocationpath %s)" % tree] + options + ["--"] + tool_args,
-        data = [tree] + ([config] if config else []) + kwargs.pop("data", []),
+        data = [tree] + data + kwargs.pop("data", []),
         launcher = _LINT_LAUNCHER if tool == "ansible-lint" else _LAUNCHER,
         target_compatible_with = kwargs.pop("target_compatible_with", []) + NOT_WINDOWS,
         **kwargs,
@@ -86,6 +100,10 @@ def ansible_binary(name, tool = "ansible-playbook", deps = [], config = None, ar
       **kwargs: `data`, `env`, `env_inherit`, the attributes of any target, and `python_deps`, more Python libraries for the controller.
     """
     _program(ansible_program, name, tool, deps, [], [], config, {}, ["--mode=run"], args, kwargs)
+
+def without_network(tags):
+    """Adds the tag that blocks the network, unless `tags` say otherwise."""
+    return tags if "requires-network" in tags or "block-network" in tags else tags + ["block-network"]
 
 def ansible_test(name, args, tool = "ansible-playbook", deps = [], srcs = [], executables = [], config = None, supplies = {}, directory = None, require_modes = True, tags = [], **kwargs):
     """Runs an Ansible program on a staged tree; it passes if the program succeeds.
@@ -118,7 +136,5 @@ def ansible_test(name, args, tool = "ansible-playbook", deps = [], srcs = [], ex
     ]
     if not require_modes:
         options.append("--any-modes")
-    if "requires-network" not in tags and "block-network" not in tags:
-        tags = tags + ["block-network"]
-    kwargs["tags"] = tags
+    kwargs["tags"] = without_network(tags)
     _program(ansible_program_test, name, tool, deps, srcs, executables, config, supplies, options, args, kwargs)

@@ -1,0 +1,7 @@
+---
+- name: Say that it is done
+  ansible.builtin.debug:
+    msg: "{{ app_user }} is done"
+
+- name: Announce it
+  ansible.builtin.include_tasks: ../../../shared/tasks/announce.yml

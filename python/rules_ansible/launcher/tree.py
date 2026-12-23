@@ -30,6 +30,12 @@ class Tree:
     roles: dict[str, str] = field(default_factory=dict)
     #: Directories that hold Python packages for the content's plugins.
     imports: list[str] = field(default_factory=list)
+    #: What to lint: the files to report on, the playbooks among them, and the configuration.
+    own: list[str] = field(default_factory=list)
+    playbooks: list[str] = field(default_factory=list)
+    lint_config: str = ""
+    #: The `ansible.cfg` that goes with it.
+    config: str = ""
     #: The main repository's directory in the runfiles.
     workspace: str = "_main"
 
@@ -53,6 +59,14 @@ class Tree:
                     raise TreeError(f"{tree.roles[name]} and {directory} are both a role {name!r}")
             elif kind == "import":
                 tree.imports.append(value)
+            elif kind == "own":
+                tree.own.append(value)
+            elif kind == "playbook":
+                tree.playbooks.append(value)
+            elif kind == "lint-config":
+                tree.lint_config = value
+            elif kind == "config":
+                tree.config = value
             elif kind == "workspace":
                 tree.workspace = value
             else:
