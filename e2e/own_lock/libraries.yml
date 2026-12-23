@@ -7,7 +7,7 @@
   tasks:
     - name: Import the libraries of the playbook and of the shared tasks
       ansible.builtin.command:
-        argv: "{{ names + ['from_rules_py', 'from_rules_python', 'from_tasks', 'rules_py_program', 'rules_python_program'] }}"
+        argv: "{{ names + ['from_rules_py', 'from_rules_python', 'from_tasks', 'rules_py_program', 'rules_python_program', 'above_program'] }}"
       register: imported
       changed_when: false
 
@@ -21,7 +21,7 @@
     - name: Check them
       ansible.builtin.assert:
         that:
-          - imported.stdout == 'from_rules_py from_rules_python from_tasks rules_py rules_python'
+          - imported.stdout == 'from_rules_py from_rules_python from_tasks rules_py rules_python above'
           - undeclared.stderr is search("No module named 'not_declared'")
 
     - name: Run the shared tasks

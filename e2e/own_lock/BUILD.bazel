@@ -78,7 +78,11 @@ py_library(
         (
             "rules_py_program",
             py_binary,
-            [":from_rules_py"],
+            # Its virtual environment has the package as a directory.
+            [
+                ":from_rules_py",
+                "@packages//cryptography",
+            ],
         ),
         (
             "rules_python_program",
@@ -87,6 +91,17 @@ py_library(
         ),
     ]
 ]
+
+# Nor does a library bring the launcher of a program that it depends on.
+py_library(
+    name = "above_program",
+    srcs = ["src/above/above_program.py"],
+    imports = ["src/above"],
+    deps = [
+        ":rules_py_program",
+        ":rules_python_program",
+    ],
+)
 
 ansible_tasks(
     name = "shared",
@@ -106,6 +121,7 @@ ansible_playbook(
         ],
     },
     deps = [
+        ":above_program",
         ":from_rules_py",
         ":from_rules_python",
         ":rules_py_program",

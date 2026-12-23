@@ -88,7 +88,7 @@ class Tree:
     def stage(self, find: Callable[[str], Path], destination: Path) -> bool:
         """Copy the tree to `destination`. Return whether the file system kept the modes.
 
-        `find` gives the path of a runfile.
+        `find` gives the path of a runfile, which can be a directory that a rule made.
         """
         kept = True
         made: set[Path] = set()
@@ -109,11 +109,15 @@ class Tree:
             staged = self.staged_path(runfile)
             if placed.setdefault(staged, runfile) != runfile:
                 raise TreeError(f"{placed[staged]} and {runfile} would both be staged as {staged}")
-            target = destination / staged
-            directory(target.parent)
-            shutil.copyfile(find(runfile), target)
             mode = EXECUTABLE_MODE if runfile in self.executables else FILE_MODE
-            kept &= _set_mode(target, mode)
+            found = find(runfile)
+            if found.is_dir():
+                directory(destination / staged)
+            for source in _files(found):
+                target = destination / staged / source.relative_to(found)
+                directory(target.parent)
+                shutil.copyfile(source, target)
+                kept &= _set_mode(target, mode)
         return kept
 
     def link_roles(self, stage: Path, directory: Path) -> Path | None:
@@ -124,6 +128,12 @@ class Tree:
         for name, staged in self.roles.items():
             (directory / name).symlink_to(stage / staged, target_is_directory=True)
         return directory
+
+
+def _files(path: Path) -> list[Path]:
+    if not path.is_dir():
+        return [path]
+    return [file for child in sorted(path.iterdir()) for file in _files(child)]
 
 
 def _set_mode(path: Path, mode: int) -> bool:

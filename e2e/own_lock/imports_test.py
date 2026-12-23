@@ -17,6 +17,7 @@ with open(os.environ["TREE"], encoding="utf-8") as manifest:
 assert staged == {
     "libraries.yml",
     "shared.yml",
+    "src/above/above_program.py",
     "src/below/below_rules_py.py",
     "src/play/from_rules_py.py",
     "src/play/from_rules_python.py",
