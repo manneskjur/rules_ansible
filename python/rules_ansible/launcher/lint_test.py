@@ -95,7 +95,8 @@ class LintTest(unittest.TestCase):
             early = [*config.DEFAULT_KINDS]
 
             def require() -> None:
-                lint.require_kinds(told, stage, settings, command)
+                with lint.require_kinds(told, stage, settings):
+                    cli.get_config([*command])
 
             told = {path: "tasks"}
             with self.assertRaisesRegex(TreeError, "for 'text' .*says 'tasks'"):
@@ -107,6 +108,11 @@ class LintTest(unittest.TestCase):
                 self.assertRaisesRegex(TreeError, "for 'text' .*says 'tasks'"),
             ):
                 require()
+            with (
+                self.assertRaisesRegex(TreeError, "doesn't read its configuration"),
+                lint.require_kinds(told, stage, settings),
+            ):
+                pass
             # The project has the last word.
             settings.write_text("---\nkinds:\n  - vars: templates/*.yml\n")
             require()

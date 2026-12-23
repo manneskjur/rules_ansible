@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import re
+import shutil
 from concurrent.futures import ThreadPoolExecutor
 
-from harness import Workspace
+from harness import E2E, Workspace
 
 BAD_TASKS = """
 - ansible.builtin.command: echo {{not_spaced}}
@@ -21,6 +22,7 @@ MISJUDGED = {
     "roles/app/tasks/templates/render.yml",
 }
 FINDING = re.compile(r"^([\w./-]+):(\d+(?::\d+)?): (\S+?): ", re.MULTILINE)
+WARNING = re.compile(r"^([\w./-]+):.*\(warning\)$", re.MULTILINE)
 
 
 def findings(workspace: Workspace, *targets: str) -> dict[str, set[tuple[str, ...]]]:
@@ -35,6 +37,43 @@ def findings(workspace: Workspace, *targets: str) -> dict[str, set[tuple[str, ..
         assert "files processed" in text, text
         found[label] = {match.groups() for match in FINDING.finditer(text)}
     return found
+
+
+def keeps_settings(workspace: Workspace) -> None:
+    """Every setting of a project's `.ansible-lint` counts, whichever ansible-lint reads it.
+
+    Without any one of them, the findings would differ.
+    """
+    workspace.test("//lint:calm_lint_test")
+    names = ("calm_lint_test", "loud_lint_test", "site_lint_test", "together_test")
+    labels = [f"//lint:{name}" for name in names]
+    found = findings(workspace, *labels)
+    warned = {
+        name: WARNING.findall(
+            (workspace.root / "bazel-testlogs/lint" / name / "test.log").read_text()
+        )
+        for name in names
+    }
+    # Nothing of `skip_list`, `exclude_paths` or a stricter `profile`.
+    expected = {
+        "calm_lint_test": {("tasks/calm.yml", "5", "command-instead-of-module")},  # `warn_list`
+        "loud_lint_test": {("tasks/loud.yml", "2", "no-shouting")},  # `rulesdir`, `enable_list`
+        "site_lint_test": {("settings/names.yml", "2:1", "var-naming[pattern][/]")},  # `kinds`
+    }
+    expected["together_test"] = set().union(*expected.values())
+    assert found == {f"//lint:{name}": lines for name, lines in expected.items()}, found
+    calm = ["tasks/calm.yml"]
+    assert warned == {
+        "calm_lint_test": calm,
+        "loud_lint_test": [],
+        "site_lint_test": [],
+        "together_test": calm,
+    }, warned
+
+
+def keeps_settings_with_own_lock() -> None:
+    with Workspace("own_lock") as workspace:
+        keeps_settings(workspace)
 
 
 def finds() -> None:
@@ -107,6 +146,8 @@ def finds() -> None:
 
 def refuses_mistakes() -> None:
     with Workspace("lint") as workspace:
+        shutil.copytree(E2E / "own_lock/lint", workspace.root / "lint")
+        keeps_settings(workspace)
         app, base = "//roles/app:lint_test", "//roles/base:lint_test"
 
         def refuses(path: str, old: str, new: str, target: str, *messages: str) -> None:
@@ -188,7 +229,7 @@ def refuses_mistakes() -> None:
 
 # Each has a copy of the project and a Bazel server of its own.
 with ThreadPoolExecutor() as pool:
-    for part in [pool.submit(finds), pool.submit(refuses_mistakes)]:
+    for part in [*map(pool.submit, (finds, refuses_mistakes, keeps_settings_with_own_lock))]:
         part.result()
 
 print("lint: ok")

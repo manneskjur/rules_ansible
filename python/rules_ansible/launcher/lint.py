@@ -6,8 +6,10 @@ import logging
 import os
 import re
 import sys
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 from rules_ansible.launcher import programs
 from rules_ansible.launcher.tree import Tree, TreeError
@@ -33,7 +35,6 @@ def run(tree: Tree, stage: Path, arguments: Sequence[str]) -> None:
     told = tell_kinds(
         [("playbook", path) for path in playbooks] + [("tasks", path) for path in tasks], stage
     )
-    require_kinds(told, stage, config, command)
     crashes = Crashes()
     logger = logging.getLogger("ansiblelint._internal.rules")
     # Options such as `-q` set the level of its parents, and would hide the warnings.
@@ -41,7 +42,8 @@ def run(tree: Tree, stage: Path, arguments: Sequence[str]) -> None:
     crashes.watch(logger, config)
     sys.stderr.flush()
     try:
-        programs.run("ansible-lint", command)
+        with require_kinds(told, stage, config):
+            programs.run("ansible-lint", command)
     finally:
         if crashes.messages:
             print(
@@ -83,26 +85,47 @@ def tell_kinds(kinds: Iterable[tuple[str, str]], stage: Path) -> dict[str, str]:
     return told
 
 
-def require_kinds(
-    told: Mapping[str, str], stage: Path, config: Path, command: Sequence[str]
-) -> None:
-    """Fail unless ansible-lint, run with `command`, takes each file for what it was told."""
-    if not told:
-        return
-    from ansiblelint.cli import get_config
+@contextmanager
+def require_kinds(told: Mapping[str, str], stage: Path, config: Path) -> Iterator[None]:
+    """Fail unless ansible-lint, run in this context, takes each file for what it was told.
+
+    This checks what ansible-lint itself reads from the configuration. To read it
+    here as well would change the run: ansible-lint 26.8 takes the settings out
+    of a cached copy, so whoever is second gets few of them.
+    """
+    from ansiblelint import cli
     from ansiblelint.config import options
     from ansiblelint.file_utils import kind_from_path
 
-    options.kinds = _own_kinds(config)
-    decided = {path for path in told if kind_from_path(stage / path)}
-    options.kinds = get_config([*command]).kinds
-    for path, kind in told.items():
-        taken = kind_from_path(stage / path)
-        base = kind_from_path(stage / path, base=True)
-        if base != "text/yaml" or (taken != kind and path not in decided):
+    read = cli.get_config
+    was_read = False
+
+    def get_config(arguments: list[str]) -> Any:
+        nonlocal was_read
+        was_read = True
+        settings = read(arguments)
+        options.kinds = _own_kinds(config)
+        decided = {path for path in told if kind_from_path(stage / path)}
+        options.kinds = settings.kinds
+        for path, kind in told.items():
+            taken = kind_from_path(stage / path)
+            base = kind_from_path(stage / path, base=True)
+            if base != "text/yaml" or (taken != kind and path not in decided):
+                raise TreeError(
+                    f"{path}: this version of ansible-lint takes the file for {taken!r} ({base!r}),"
+                    f" though its rule says {kind!r}, so problems could be missing"
+                )
+        return settings
+
+    cli.get_config = get_config
+    try:
+        yield
+    finally:
+        cli.get_config = read
+        if not was_read:
             raise TreeError(
-                f"{path}: this version of ansible-lint takes the file for {taken!r} ({base!r}),"
-                f" though its rule says {kind!r}, so problems could be missing"
+                "this version of ansible-lint doesn't read its configuration in the way that"
+                " rules_ansible knows, so problems could be missing"
             )
 
 
