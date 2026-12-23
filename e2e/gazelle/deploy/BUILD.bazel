@@ -1,5 +1,8 @@
 load("@rules_ansible//ansible:defs.bzl", "ansible_config", "ansible_inventory", "ansible_lint_config", "ansible_lint_test", "ansible_playbook", "ansible_tasks", "ansible_test")
 
+# A role reads it as text.
+exports_files(["site.yml"])
+
 # gazelle:ansible_lint_config :lint_config
 
 ansible_lint_config(

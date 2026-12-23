@@ -103,6 +103,12 @@ func short(to, from label.Label) string {
 	return to.Rel(from.Repo, from.Pkg).String()
 }
 
+// isPlaybook says whether a file is the playbook of a rule.
+func (l *ansibleLang) isPlaybook(rule label.Label, file string) bool {
+	unit := l.units[key(rule.Pkg, rule.Name)]
+	return unit != nil && unit.playbook == file
+}
+
 // target is the label of one file of a rule.
 func (l *ansibleLang) target(rule label.Label, file string) label.Label {
 	unit := l.units[key(rule.Pkg, rule.Name)]
@@ -114,9 +120,11 @@ func (l *ansibleLang) target(rule label.Label, file string) label.Label {
 }
 
 // fileLabel is the label by which a unit reads a file.
-// A file that refers to others needs a target that checks it.
+// A file that refers to others needs a target that checks it. One that is read as
+// text doesn't, and the target of a playbook needs the roles that it runs, one of
+// which may be the unit itself.
 func (l *ansibleLang) fileLabel(
-	c *config.Config, ix *resolve.RuleIndex, u *unit, from label.Label, file string, refers bool,
+	c *config.Config, ix *resolve.RuleIndex, u *unit, from label.Label, file string, refers, isText bool,
 ) string {
 	if to, ok := override(c, file); ok {
 		return short(to, from)
@@ -125,7 +133,7 @@ func (l *ansibleLang) fileLabel(
 		return relative(from.Pkg, file)
 	}
 	pkg := l.tree.owner(file)
-	if to, ok := l.find(c, ix, file); ok {
+	if to, ok := l.find(c, ix, file); ok && !(isText && l.isPlaybook(to, file)) {
 		l.see(u.settings, from, to)
 		return short(l.target(to, file), from)
 	}

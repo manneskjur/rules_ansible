@@ -1,0 +1,36 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_playbook", "ansible_tasks")
+
+exports_files(["site.yml"])
+
+ansible_playbook(
+    name = "other",
+    srcs = ["other.yml"],
+    edges = {
+        "other.yml": [":shared.tasks/hash.yml"],
+    },
+    visibility = ["//visibility:public"],
+)
+
+ansible_playbook(
+    name = "site",
+    srcs = ["site.yml"],
+    edges = {
+        "site.yml": [
+            ":other",
+            "//roles/web",
+        ],
+    },
+    visibility = ["//visibility:public"],
+)
+
+ansible_tasks(
+    name = "shared",
+    srcs = ["tasks/hash.yml"],
+    anchors = {
+        "playbook_dir": "",
+    },
+    edges = {
+        "tasks/hash.yml": ["other.yml"],
+    },
+    visibility = ["//visibility:public"],
+)

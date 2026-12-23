@@ -1,2 +1,5 @@
 - name: Include another file
   ansible.builtin.import_tasks: install.yml
+- name: Read the playbook that runs this role
+  ansible.builtin.assert:
+    that: lookup('ansible.builtin.file', playbook_dir + '/site.yml') is search('- web')

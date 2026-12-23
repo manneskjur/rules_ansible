@@ -47,7 +47,7 @@ If a rule is removed and nothing else is left in its BUILD file, the file goes t
 
 It fills in these attributes, and keeps them current:
 
-- **`edges`**. A file of another package is named by the target that its rule has for it, or else as a plain file. If its package has a `filegroup` with the file and doesn't export it, or not to this package, the label is that of the filegroup.
+- **`edges`**. A file of another package is named by the target that its rule has for it, or else as a plain file. If its package has a `filegroup` with the file and doesn't export it, or not to this package, the label is that of the filegroup. A playbook that is only read as text, as by the `file` lookup, is a plain file too: its target depends on the roles that it runs, and one of them may be what reads it.
 - **`deps`**: the Python libraries that plugins and modules import, and those of a program that `command` or `shell` starts by its path. If a Python rule has the file in its `srcs`, that rule is the dependency, and brings its own.
 - **`anchors`** and **`roles_path`**, as far as the content uses them.
 - **`plugins`** of `ansible_config`, and **`data`** of a playbook that has plugins beside it but no `ansible.cfg`.

@@ -11,6 +11,7 @@ CASES = [
     "lint",
     "maintained",
     "missing",
+    "playbook_text",
     "project",
     "warned",
 ]

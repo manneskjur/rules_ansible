@@ -65,7 +65,7 @@ func (l *ansibleLang) Resolve(
 	}
 	extra := []string{}
 	for _, file := range u.extra {
-		extra = append(extra, l.fileLabel(c, ix, u, from, file, false))
+		extra = append(extra, l.fileLabel(c, ix, u, from, file, false, false))
 	}
 	if u.kind == configKind {
 		set("plugins", listValue{items: sorted(extra)}, len(extra) == 0)
@@ -93,7 +93,7 @@ func (l *ansibleLang) labels(
 ) []string {
 	switch {
 	case one.File != "":
-		return []string{l.fileLabel(c, ix, u, from, one.File, one.Refers)}
+		return []string{l.fileLabel(c, ix, u, from, one.File, one.Refers, one.Content == "")}
 	case one.Collection != "":
 		return []string{l.collectionLabel(c, ix, from, one.Collection)}
 	}
