@@ -13,7 +13,12 @@ bazel_dep(name = "rules_ansible", version = "...")
 
 Until the module is in the Bazel Central Registry, point an `archive_override` at a [release](https://github.com/manneskjur/rules_ansible/releases).
 
-It needs Bazel 8.6 or later, but not 9.0.0. Linux and macOS can run a controller. Ansible has no Windows controller, so on Windows the targets that need one are skipped as incompatible.
+It needs Bazel 8.6 or later, but not 9.0.0. Linux and macOS can run a controller. Ansible has no Windows controller, so on Windows the targets that need one are skipped as incompatible. The checks run there too, if `.bazelrc` has what rules_py needs:
+
+```
+startup --windows_enable_symlinks
+common --enable_runfiles
+```
 
 ## Run Ansible
 
@@ -261,6 +266,8 @@ platform(
     ],
 )
 ```
+
+Without them, the checks' own packages are built from source, and fail with `PySdistNativeBuild` and `build_tool failed`. The flags need a `bazel_dep` on `rules_py` in your module.
 
 rules_py had the module name `aspect_rules_py` up to 2.0.0-alpha.10, and that counts as another rule set. If you still use it, set `common --@aspect_rules_py//py:emit_rules_python_providers`, and wrap the packages from its hub in a `py_library`.
 

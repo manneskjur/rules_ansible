@@ -2,3 +2,5 @@ common --lockfile_mode=off
 common --@rules_py//py:python_version=3.13
 common --@packages//dep_group=own-lock
 test --test_output=errors
+# By default, rules_python's own test starts with the host's Python.
+common --@rules_python//python/config_settings:bootstrap_impl=script

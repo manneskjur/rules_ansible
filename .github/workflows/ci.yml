@@ -108,6 +108,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Python programs of rules_py need both.
+      - name: Let Bazel make symlinks
+        run: printf 'startup --windows_enable_symlinks\ncommon --enable_runfiles\n' >> ~/.bazelrc
+        shell: bash
+
       # The resolver runs here; targets that need a controller are skipped.
       - name: Test the ruleset
         run: bazel test --lockfile_mode=off //...
