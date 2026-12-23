@@ -1,0 +1,20 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_test")
+load("@rules_python//python:defs.bzl", "py_test")
+
+[
+    ansible_test(
+        name = tool + "_test",
+        args = ["--version"],
+        tool = tool,
+    )
+    for tool in [
+        "ansible-lint",
+        "ansible-playbook",
+    ]
+]
+
+# The project's own programs keep its version.
+py_test(
+    name = "version_test",
+    srcs = ["version_test.py"],
+)

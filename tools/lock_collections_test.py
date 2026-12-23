@@ -1,9 +1,12 @@
 import io
 import json
+import os
 import tarfile
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
+from unittest import mock
 
 from tools import lock_collections
 
@@ -14,6 +17,39 @@ class LockCollectionsTest(unittest.TestCase):
         self.assertEqual(
             lock_collections.significant_lines(text), ["collections:", "  - name: a.b"]
         )
+
+    def test_the_module_extension_finds_the_same_lines(self):
+        self.assertEqual(
+            lock_collections.significant_lines(json.loads(os.environ["SAMPLE"])),
+            json.loads(os.environ["SIGNIFICANT_LINES"]),
+        )
+
+    def test_only_a_collections_section_can_be_locked(self):
+        for text in ("- a.role", "roles: [a.role]", "{collections: [a.b], roles: [a.role]}", ""):
+            with self.subTest(text), self.assertRaises(SystemExit):
+                lock_collections.check_requirements(text)
+
+    def test_the_server_says_where_its_api_is(self):
+        def serve(pages):
+            def fetch(url):
+                if url not in pages:
+                    raise urllib.error.HTTPError(url, 404, "", None, None)
+                return pages[url]
+
+            return mock.patch.object(lock_collections, "fetch", fetch)
+
+        with serve({"https://a.example/api/": {"available_versions": {"v3": "v3/"}}}):
+            api = lock_collections.collections_api("https://a.example")
+        self.assertEqual(api, "https://a.example/api/v3/collections/")
+        hub = "https://b.example/api/galaxy/content/published"
+        with serve({f"{hub}/": {"available_versions": {"v3": "v3/"}}}):
+            self.assertEqual(lock_collections.collections_api(hub), f"{hub}/v3/collections/")
+        with serve({}), self.assertRaises(SystemExit):
+            lock_collections.collections_api("https://c.example")
+        page = {"download_url": "/files/a-b-1.tar.gz", "artifact": {"sha256": "0"}}
+        with serve({f"{api}a/b/versions/1/": page}):
+            found = lock_collections.published(api, "a.b", "1")
+        self.assertEqual(found, ("https://a.example/files/a-b-1.tar.gz", "0"))
 
     def test_only_galaxy_collections_can_be_locked(self):
         lock_collections.check_requirements("collections: [a.b, {name: c.d, version: '1.0'}]")

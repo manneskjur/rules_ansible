@@ -15,8 +15,10 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import urllib.error
 import urllib.request
 from pathlib import Path
+from urllib.parse import urljoin
 
 import yaml
 
@@ -34,8 +36,10 @@ def significant_lines(text: str) -> list[str]:
 
 def check_requirements(text: str) -> None:
     """Refuse what a lock of Galaxy archives cannot express."""
-    data = yaml.safe_load(text) or {}
-    for entry in data.get("collections") or [] if isinstance(data, dict) else []:
+    data = yaml.safe_load(text)
+    if not isinstance(data, dict) or set(data) != {"collections"}:
+        sys.exit("The requirements must have one section, `collections`. Roles can't be locked")
+    for entry in data["collections"] or []:
         if isinstance(entry, str):
             entry = {"name": entry}
         kind = entry.get("type", "galaxy")
@@ -59,17 +63,29 @@ def read_archive(path: Path) -> tuple[str, str, list[str]]:
     )
 
 
-def published(server: str, name: str, version: str) -> tuple[str, str]:
-    """An archive's URL and SHA-256 according to the server."""
-    namespace, _, collection = name.partition(".")
-    url = (
-        f"{server}/api/v3/plugin/ansible/content/published/collections/index/"
-        f"{namespace}/{collection}/versions/{version}/"
-    )
+def fetch(url: str) -> dict:
     request = urllib.request.Request(url, headers={"User-Agent": "rules_ansible"})
     with urllib.request.urlopen(request, timeout=60) as response:
-        data = json.load(response)
-    return data["download_url"], data["artifact"]["sha256"]
+        return json.load(response)
+
+
+def collections_api(server: str) -> str:
+    """Where a server has its collections, found as ansible-galaxy finds it."""
+    for root in (server + "/", server + "/api/"):
+        try:
+            versions = fetch(root).get("available_versions", {})
+        except (urllib.error.HTTPError, ValueError):
+            continue
+        if "v3" in versions:
+            return urljoin(root, versions["v3"].rstrip("/") + "/collections/")
+    sys.exit(f"{server} has no Galaxy API of version 3")
+
+
+def published(api: str, name: str, version: str) -> tuple[str, str]:
+    """An archive's URL and SHA-256 according to the server."""
+    url = f"{api}{name.replace('.', '/')}/versions/{version}/"
+    data = fetch(url)
+    return urljoin(url, data["download_url"]), data["artifact"]["sha256"]
 
 
 def lock(requirements: Path, server: str) -> dict:
@@ -88,10 +104,11 @@ def lock(requirements: Path, server: str) -> dict:
         ]
         # fmt: on
         subprocess.run(command, env=environment, check=True, stdout=sys.stderr)
+        api = collections_api(server)
         collections = {}
         for archive in sorted(archives.glob("*.tar.gz")):
             name, version, dependencies = read_archive(archive)
-            url, sha256 = published(server, name, version)
+            url, sha256 = published(api, name, version)
             actual = hashlib.sha256(archive.read_bytes()).hexdigest()
             if actual != sha256:
                 sys.exit(f"{name} {version}: downloaded {actual}, but the server says {sha256}")

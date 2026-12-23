@@ -2,25 +2,16 @@
 
 load("//ansible:providers.bzl", "AnsibleInfo")
 
-def _runfile(file):
-    # The path below the runfiles root: `<repository>/<path>`, or `/<path>` for
-    # the main repository, whose directory name the launcher knows.
-    return file.short_path[3:] if file.short_path.startswith("../") else "/" + file.short_path
+def _runfile(file, workspace):
+    return file.short_path[3:] if file.short_path.startswith("../") else workspace + "/" + file.short_path
 
-def _collections_directory(file):
-    return _runfile(file).partition("/ansible_collections/")[0]
-
-def _root(root):
-    return "%s\t%s" % root
-
-def merge_ansible_infos(infos, files = [], executables = [], roots = []):
+def merge_ansible_infos(infos, files = [], executables = []):
     """The AnsibleInfo of `infos` with more content of its own.
 
     Args:
       infos: AnsibleInfo providers.
       files: Files, or depsets of them, to add.
       executables: the members of `files` to stage with mode 0755.
-      roots: (source directory, staged directory) pairs to add.
 
     Returns:
       An AnsibleInfo.
@@ -29,7 +20,6 @@ def merge_ansible_infos(infos, files = [], executables = [], roots = []):
         files = depset(files, transitive = [i.files for i in infos]),
         executables = depset(executables, transitive = [i.executables for i in infos]),
         collections = depset(transitive = [i.collections for i in infos]),
-        roots = depset(roots, transitive = [i.roots for i in infos]),
     )
 
 def _ansible_tree_impl(ctx):
@@ -38,12 +28,20 @@ def _ansible_tree_impl(ctx):
         files = ctx.files.srcs + ctx.files.executables,
         executables = ctx.files.executables,
     )
+    workspace = ctx.workspace_name
+
+    def runfile(file):
+        return _runfile(file, workspace)
+
+    def collections_directory(file):
+        return _runfile(file, workspace).partition("/ansible_collections/")[0]
+
     lines = ctx.actions.args()
     lines.set_param_file_format("multiline")
-    lines.add_all(info.files, map_each = _runfile, format_each = "file\t%s")
-    lines.add_all(info.executables, map_each = _runfile, format_each = "executable\t%s")
-    lines.add_all(info.collections, map_each = _collections_directory, format_each = "collections\t%s", uniquify = True)
-    lines.add_all(info.roots, map_each = _root, format_each = "root\t%s")
+    lines.add(workspace, format = "workspace\t%s")
+    lines.add_all(info.files, map_each = runfile, format_each = "file\t%s", allow_closure = True)
+    lines.add_all(info.executables, map_each = runfile, format_each = "executable\t%s", allow_closure = True)
+    lines.add_all(info.collections, map_each = collections_directory, format_each = "collections\t%s", uniquify = True, allow_closure = True)
     manifest = ctx.actions.declare_file(ctx.label.name + ".tree")
     ctx.actions.write(manifest, lines)
     return [

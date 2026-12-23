@@ -11,6 +11,14 @@
           - ansible_version.full == '2.21.3'
           - lookup('ansible.builtin.config', 'DEFAULT_STRATEGY') == 'mitogen_linear'
 
+    - name: Ask the target which Python runs its modules
+      ansible.builtin.setup:
+        gather_subset: ["!all", "!min", python]
+
+    - name: It is the toolchain's, though Mitogen has a default of its own
+      ansible.builtin.assert:
+        that: ansible_facts.python.executable == ansible_playbook_python
+
     - name: Run a module
       ansible.builtin.command: /bin/echo ran
       register: ran

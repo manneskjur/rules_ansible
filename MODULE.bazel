@@ -2,7 +2,7 @@
 
 module(
     name = "rules_ansible",
-    # Replaced in the Bazel Central Registry entry of each release.
+    # .github/workflows/release_prep.sh writes the real one into each release.
     version = "0.0.0",
     # rules_python 2.5.2 needs flag_alias, which Bazel 8.6 added.
     bazel_compatibility = [">=8.6.0"],
@@ -13,7 +13,6 @@ bazel_dep(name = "platforms", version = "1.0.0")
 bazel_dep(name = "rules_python", version = "2.5.2")
 
 bazel_dep(name = "buildifier_prebuilt", version = "10.3.0.2", dev_dependency = True)
-bazel_dep(name = "rules_testing", version = "0.9.0", dev_dependency = True)
 
 # The default controller. A repository that registers its own ansible_toolchain
 # never downloads these packages.
@@ -42,6 +41,9 @@ pip = use_extension("@rules_python//python/extensions:pip.bzl", "pip")
 ]
 
 use_repo(pip, "rules_ansible_pip")
+
+controller = use_extension("//ansible:extensions.bzl", "controller")
+use_repo(controller, "rules_ansible_settings")
 
 register_toolchains("//ansible:default_toolchain")
 

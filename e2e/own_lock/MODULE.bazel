@@ -22,4 +22,8 @@ uv.project(
 )
 use_repo(uv, "packages")
 
+# The version that the packages above are for.
+controller = use_extension("@rules_ansible//ansible:extensions.bzl", "controller")
+controller.python(version = "3.13")
+
 register_toolchains("//:ansible")
