@@ -1,0 +1,28 @@
+---
+- name: A program that a task starts imports what is in `deps`
+  hosts: localhost
+  gather_facts: false
+  vars:
+    names: ["{{ ansible_playbook_python }}", -P, "{{ playbook_dir }}/tools/names.py"]
+  tasks:
+    - name: Import the libraries of the playbook and of the shared tasks
+      ansible.builtin.command:
+        argv: "{{ names + ['from_aspect', 'from_rules_python', 'from_tasks'] }}"
+      register: imported
+      changed_when: false
+
+    - name: Import a library that nothing has in its `deps`
+      ansible.builtin.command:
+        argv: "{{ names + ['not_declared'] }}"
+      register: undeclared
+      changed_when: false
+      failed_when: undeclared.rc == 0
+
+    - name: Check them
+      ansible.builtin.assert:
+        that:
+          - imported.stdout == 'from_aspect from_rules_python from_tasks'
+          - undeclared.stderr is search("No module named 'not_declared'")
+
+    - name: Run the shared tasks
+      ansible.builtin.include_tasks: shared.yml

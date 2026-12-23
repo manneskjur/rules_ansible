@@ -1,6 +1,7 @@
 """Fetches the collections of a lock file."""
 
-load("//ansible:providers.bzl", "AnsibleInfo")
+load("//ansible:providers.bzl", "AnsibleCollectionInfo", "AnsibleInfo")
+load(":resolver.bzl", "RESOLVER", "index_collection", "join")
 
 LOCK_VERSION = 1
 
@@ -8,8 +9,17 @@ _DEFAULT_HUB = "ansible_collections"
 
 def _fetched_collection_impl(ctx):
     files = depset(ctx.files.srcs, transitive = [d[AnsibleInfo].collections for d in ctx.attr.deps])
+    names, indexes = [], []
+    if ctx.attr.collection:
+        directory = join(ctx.label.workspace_root, "ansible_collections", ctx.attr.collection.replace(".", "/"))
+        names.append(ctx.attr.collection)
+        indexes.append(index_collection(ctx, ctx.attr.collection, directory, ctx.files.srcs))
     return [
-        AnsibleInfo(collections = files, executables = depset(), files = depset()),
+        AnsibleInfo(collections = files),
+        AnsibleCollectionInfo(
+            indexes = depset(indexes, transitive = [d[AnsibleCollectionInfo].indexes for d in ctx.attr.deps]),
+            names = depset(names, transitive = [d[AnsibleCollectionInfo].names for d in ctx.attr.deps]),
+        ),
         DefaultInfo(files = files, runfiles = ctx.runfiles(transitive_files = files)),
     ]
 
@@ -20,10 +30,11 @@ fetched_collection = rule(
 `srcs` are in a repository with the `ansible_collections/<namespace>/<name>`
 layout, so Ansible reads them where they are and nothing copies them.""",
     attrs = {
-        "deps": attr.label_list(providers = [AnsibleInfo]),
+        "collection": attr.string(),
+        "deps": attr.label_list(providers = [AnsibleInfo, AnsibleCollectionInfo]),
         "srcs": attr.label_list(allow_files = True),
-    },
-    provides = [AnsibleInfo],
+    } | RESOLVER,
+    provides = [AnsibleInfo, AnsibleCollectionInfo],
 )
 
 _COLLECTION_BUILD = """\
@@ -33,6 +44,7 @@ package(default_visibility = ["//visibility:public"])
 
 fetched_collection(
     name = "collection",
+    collection = "{collection}",
     srcs = glob(
         ["{directory}/**"],
         # Never read by a controller.
@@ -56,6 +68,7 @@ def _collection_repository_impl(rctx):
             elif path.basename in ["BUILD", "BUILD.bazel"]:
                 rctx.delete(path)
     rctx.file("BUILD.bazel", _COLLECTION_BUILD.format(
+        collection = rctx.attr.collection,
         directory = directory,
     ))
     return rctx.repo_metadata(reproducible = True)

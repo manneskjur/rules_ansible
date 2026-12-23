@@ -1,0 +1,12 @@
+- name: Web servers
+  hosts: webservers
+  gather_facts: false
+  roles:
+    - web
+  post_tasks:
+    - name: The role ran, with its defaults and handler
+      ansible.builtin.assert:
+        that:
+          - web_installed == 'posix'
+          - lookup('file', web_directory ~ '/web.conf') == 'LISTEN 8080 for example.org'
+          - web_reloaded

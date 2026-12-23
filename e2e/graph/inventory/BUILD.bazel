@@ -1,0 +1,12 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_inventory")
+
+ansible_inventory(
+    name = "inventory",
+    srcs = ["hosts.yml"],
+    vars = [
+        "group_vars/all.yml",
+        "group_vars/databases.yml",
+        "group_vars/vaulted.yml",
+    ],
+    visibility = ["//visibility:public"],
+)

@@ -1,0 +1,3 @@
+- name: Read the template beside this file
+  ansible.builtin.set_fact:
+    shared_stamp: "{{ lookup('ansible.builtin.template', 'stamp.j2') | trim }}"

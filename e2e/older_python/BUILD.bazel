@@ -1,5 +1,5 @@
-load("@rules_ansible//ansible:defs.bzl", "ansible_test")
-load("@rules_python//python:defs.bzl", "py_test")
+load("@rules_ansible//ansible:defs.bzl", "ansible_config", "ansible_test")
+load("@rules_python//python:defs.bzl", "py_library", "py_test")
 
 [
     ansible_test(
@@ -17,4 +17,39 @@ load("@rules_python//python:defs.bzl", "py_test")
 py_test(
     name = "version_test",
     srcs = ["version_test.py"],
+)
+
+# A library that differs with the version, as a compiled package does. The
+# controller gets the one for its own Python.
+genrule(
+    name = "write_built_for",
+    outs = ["built_for.py"],
+    cmd = select({
+        "@rules_python//python/config_settings:is_python_3.12": "echo 'VERSION = (3, 12)' > $@",
+        "//conditions:default": "echo 'VERSION = (3, 13)' > $@",
+    }),
+)
+
+py_library(
+    name = "built_for",
+    srcs = ["built_for.py"],
+    imports = ["."],
+)
+
+ansible_config(
+    name = "config",
+    src = "ansible.cfg",
+    plugins = ["filter_plugins/built.py"],
+    deps = [":built_for"],
+)
+
+ansible_test(
+    name = "library_test",
+    srcs = ["play.yml"],
+    args = [
+        "-i",
+        "one,",
+        "play.yml",
+    ],
+    config = ":config",
 )

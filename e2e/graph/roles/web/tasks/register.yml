@@ -1,0 +1,6 @@
+- name: Tell the database who connects
+  ansible.builtin.include_role:
+    name: db
+    tasks_from: listen
+  vars:
+    db_client: web

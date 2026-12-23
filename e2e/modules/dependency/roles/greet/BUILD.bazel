@@ -1,0 +1,18 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_role")
+
+ansible_role(
+    name = "greet",
+    srcs = glob(
+        ["**"],
+        exclude = ["BUILD.bazel"],
+    ),
+    caller_supplied = ["tasks/main.yml::{{ greet_footer }}"],
+    edges = {
+        "tasks/main.yml": [
+            "templates/greeting.j2",
+            "//:collection",
+            "//roles/common",
+        ],
+    },
+    visibility = ["//visibility:public"],
+)

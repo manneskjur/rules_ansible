@@ -55,6 +55,35 @@ class TreeTest(unittest.TestCase):
     def test_files_of_other_repositories_are_apart(self):
         self.assertEqual(self.tree().staged_path("other+/a/b"), "external/other+/a/b")
 
+    def test_a_root_can_be_in_another_repository(self):
+        tree = self.tree("root\texternal/other+/col\tansible_collections/a/b")
+        self.assertEqual(tree.staged_path("other+/col/x"), "ansible_collections/a/b/x")
+
+    def test_roles_of_other_repositories_are_found_by_name(self):
+        tree = self.tree("file\tother+/a/tasks/main.yml", "role\tb\texternal/other+/a")
+        directory = tree.link_roles(self.stage(tree), self.root / "roles")
+        self.assertEqual((directory / "b/tasks/main.yml").read_text(), "other+/a/tasks/main.yml")
+        self.assertIsNone(self.tree().link_roles(self.root, self.root / "none"))
+        with self.assertRaisesRegex(TreeError, "are both a role 'b'"):
+            self.tree("role\tb\tx", "role\tb\ty")
+
+    def test_the_nearest_root_moves_a_file(self):
+        tree = self.tree("root\tcol\tansible_collections/a/b", "root\tcol/inner\tx")
+        self.assertEqual(
+            tree.staged_path("main/col/plugins/p.py"), "ansible_collections/a/b/plugins/p.py"
+        )
+        self.assertEqual(tree.staged_path("main/col/inner/p"), "x/p")
+        self.assertEqual(tree.staged_path("main/column/p"), "column/p")
+
+    def test_the_workspace_itself_can_be_a_root(self):
+        tree = self.tree("root\t\tansible_collections/a/b")
+        self.assertEqual(tree.staged_path("main/galaxy.yml"), "ansible_collections/a/b/galaxy.yml")
+
+    def test_two_files_in_one_place_are_an_error(self):
+        tree = self.tree("root\ta\tb", "file\tmain/a/x", "file\tmain/b/x")
+        with self.assertRaisesRegex(TreeError, "main/a/x and main/b/x"):
+            self.stage(tree)
+
     def test_an_unknown_entry_is_an_error(self):
         with self.assertRaisesRegex(TreeError, "unknown entry"):
             self.tree("other\tx")

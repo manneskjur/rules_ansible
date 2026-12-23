@@ -1,0 +1,74 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_config", "ansible_playbook", "ansible_test")
+
+ansible_config(
+    name = "config",
+    src = "ansible.cfg",
+    plugins = ["plugins/filter/shout.py"],
+    deps = ["//lib:loud"],
+)
+
+ansible_playbook(
+    name = "web",
+    srcs = ["web.yml"],
+    edges = {"web.yml": ["//roles/web"]},
+    runtime_paths = ["web.yml::lookup('file', web_directory ~ '/web.conf')"],
+)
+
+# Runs web's tasks/register.yml, which runs db's tasks/listen.yml.
+ansible_playbook(
+    name = "db",
+    srcs = ["db.yml"],
+    anchors = {"repo_root": ""},
+    edges = {
+        "db.yml": [
+            "//roles/db",
+            # The file by its path, without the role.
+            "//roles/web:web.tasks/facts.yml",
+            "//shared:shared.stamp.j2",
+            "//shared:shared.stamp.yml",
+            "tools/report.py",
+        ],
+    },
+)
+
+ansible_playbook(
+    name = "render",
+    srcs = [
+        "render.yml",
+        "templates/motd.j2",
+    ],
+    # Every file of the playbook gets it, the one in `supplies` too.
+    data = ["ansible.cfg"],
+    edges = {
+        "render.yml": [
+            "//collection",
+            "//roles/render",
+        ],
+    },
+    playbook = "render.yml",
+    # Written by the play itself.
+    runtime_paths = ["render.yml::lookup('file', lookup('env', 'TEST_TMPDIR') ~ '/rendered')"],
+    supplies = {"//roles/render:tasks/main.yml::{{ render_template }}": ["templates/motd.j2"]},
+)
+
+[
+    ansible_test(
+        name = play + "_test",
+        args = [
+            "-i",
+            "inventory/hosts.yml",
+            play + ".yml",
+        ],
+        config = ":config",
+        deps = [
+            play,
+            "//inventory:inventory.group_vars/all.yml",
+            "//inventory:inventory.hosts",
+        ] + variables,
+    )
+    for play, variables in {
+        "db": ["//inventory:inventory.group_vars/databases.yml"],
+        "render": [],
+        "web": [],
+    }.items()
+]

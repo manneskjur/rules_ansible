@@ -1,0 +1,23 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_role")
+
+ansible_role(
+    name = "web",
+    srcs = glob(
+        ["**"],
+        exclude = ["BUILD.bazel"],
+    ),
+    dynamic = {"tasks/main.yml::install/{{ web_platform }}.yml": glob(["tasks/install/*.yml"])},
+    edges = {
+        "tasks/main.yml": [
+            "files/probe.sh",
+            "templates/web.conf.j2",
+        ],
+        "tasks/register.yml": [
+            "//roles/db:db.context",
+            "//roles/db:db.tasks/listen.yml",
+        ],
+        "templates/web.conf.j2": ["templates/listen.j2"],
+    },
+    executables = ["files/probe.sh"],
+    visibility = ["//visibility:public"],
+)

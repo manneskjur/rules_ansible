@@ -22,6 +22,16 @@ PYTHON_VERSIONS = [
     "3.15",
 ]
 
+# Workers need not be like the host, so the packages are locked for each of these.
+PLATFORMS = [
+    "{os}_{arch}",  # The host, whatever it is.
+    "linux_aarch64",
+    "linux_x86_64",
+    "osx_aarch64",
+    "osx_x86_64",
+    "windows_x86_64",
+]
+
 python = use_extension("@rules_python//python/extensions:python.bzl", "python")
 
 [
@@ -36,6 +46,7 @@ pip = use_extension("@rules_python//python/extensions:pip.bzl", "pip")
         hub_name = "rules_ansible_pip",
         python_version = version,
         requirements_lock = "//requirements:lock.txt",
+        target_platforms = PLATFORMS,
     )
     for version in PYTHON_VERSIONS
 ]

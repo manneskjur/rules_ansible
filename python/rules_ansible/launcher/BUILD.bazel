@@ -1,10 +1,6 @@
-load("@rules_python//python:defs.bzl", "py_library", "py_test")
-load("//ansible/private:run.bzl", "NOT_WINDOWS")  # buildifier: disable=bzl-visibility
-
-exports_files(
-    ["main.py"],
-    visibility = ["//visibility:public"],
-)
+load("@rules_ansible_settings//:settings.bzl", "PYTHON_VERSION")
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
+load("//ansible/private:run.bzl", "HERMETIC_PYTHON", "NOT_WINDOWS")  # buildifier: disable=bzl-visibility
 
 # Stages trees and starts Ansible programs. It has no Ansible of its own: add
 # //ansible:current or //ansible:current_lint.
@@ -19,6 +15,28 @@ py_library(
     visibility = ["//visibility:public"],
     deps = ["@rules_python//python/runfiles"],
 )
+
+# The one program behind every `ansible_test` and `ansible_binary`.
+[
+    py_binary(
+        name = name,
+        srcs = ["main.py"],
+        config_settings = HERMETIC_PYTHON,
+        legacy_create_init = 0,
+        main = "main.py",
+        python_version = PYTHON_VERSION,
+        target_compatible_with = NOT_WINDOWS,
+        visibility = ["//visibility:public"],
+        deps = [
+            ":launcher",
+            controller,
+        ],
+    )
+    for name, controller in {
+        "run": "//ansible:current",
+        "run_lint": "//ansible:current_lint",
+    }.items()
+]
 
 py_test(
     name = "tree_test",

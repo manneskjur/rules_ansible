@@ -1,4 +1,4 @@
-load("@rules_ansible//ansible:defs.bzl", "ansible_test")
+load("@rules_ansible//ansible:defs.bzl", "ansible_playbook", "ansible_test")
 
 ansible_test(
     name = "collections_test",
@@ -12,4 +12,28 @@ ansible_test(
         "@ansible_collections//:ansible.utils",
         "@dependency//:collection",
     ],
+)
+
+# A role of another module, which finds the role beside it and its own files.
+ansible_playbook(
+    name = "play",
+    srcs = [
+        "play.yml",
+        "templates/footer.j2",
+    ],
+    edges = {"play.yml": ["@dependency//roles/greet"]},
+    playbook = "play.yml",
+    supplies = {"@dependency//roles/greet:tasks/main.yml::{{ greet_footer }}": ["templates/footer.j2"]},
+)
+
+ansible_test(
+    name = "role_test",
+    args = [
+        "-i",
+        "one,",
+        "-c",
+        "local",
+        "play.yml",
+    ],
+    deps = [":play"],
 )

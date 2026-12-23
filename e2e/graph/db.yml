@@ -1,0 +1,34 @@
+- name: Databases
+  hosts: databases
+  gather_facts: false
+  vars:
+    repo_root: "{{ playbook_dir }}"
+  roles:
+    - db
+  tasks:
+    - name: Include a task file of a role that this play does not run
+      ansible.builtin.include_tasks: roles/web/tasks/facts.yml
+
+    - name: Include a shared task file
+      ansible.builtin.include_tasks: shared/stamp.yml
+
+    - name: Run a program that imports a library
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -P
+          - "{{ playbook_dir }}/tools/report.py"
+          - LOUD
+      register: report
+      changed_when: false
+
+    - name: Everything ran
+      ansible.builtin.assert:
+        that:
+          - db_listening_for == 'web'
+          - "'LOUD' | whisper == 'loud...'"
+          - web_facts
+          - db_hushed.text == 'hush'
+          - report.stdout == 'loud'
+          - lookup('file', repo_root ~ '/shared/stamp.j2') is search('inventory_hostname')
+          - shared_stamp == 'stamp of db1'

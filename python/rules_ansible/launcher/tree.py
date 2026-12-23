@@ -6,7 +6,7 @@ import shutil
 import stat
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 FILE_MODE = 0o644
 EXECUTABLE_MODE = 0o755
@@ -24,6 +24,12 @@ class Tree:
     executables: set[str] = field(default_factory=set)
     #: Directories that hold an `ansible_collections` directory.
     collections: list[str] = field(default_factory=list)
+    #: Staged directories that go elsewhere in the tree.
+    roots: dict[str, str] = field(default_factory=dict)
+    #: The staged directories of other repositories' roles, by name.
+    roles: dict[str, str] = field(default_factory=dict)
+    #: Directories that hold Python packages for the content's plugins.
+    imports: list[str] = field(default_factory=list)
     #: The main repository's directory in the runfiles.
     workspace: str = "_main"
 
@@ -38,6 +44,15 @@ class Tree:
                 tree.executables.add(value)
             elif kind == "collections":
                 tree.collections.append(value)
+            elif kind == "root":
+                source, _, target = value.partition("\t")
+                tree.roots[source] = target
+            elif kind == "role":
+                name, _, directory = value.partition("\t")
+                if tree.roles.setdefault(name, directory) != directory:
+                    raise TreeError(f"{tree.roles[name]} and {directory} are both a role {name!r}")
+            elif kind == "import":
+                tree.imports.append(value)
             elif kind == "workspace":
                 tree.workspace = value
             else:
@@ -47,7 +62,14 @@ class Tree:
     def staged_path(self, runfile: str) -> str:
         """Where a file goes, relative to the staged workspace."""
         repository, _, path = runfile.partition("/")
-        return path if repository == self.workspace else f"external/{runfile}"
+        if repository != self.workspace:
+            path = f"external/{runfile}"
+        for parent in PurePosixPath(path).parents:  # The nearest directory first.
+            source = "" if str(parent) == "." else str(parent)
+            if source in self.roots:
+                relative = path[len(source) :].lstrip("/")
+                return f"{self.roots[source]}/{relative}"
+        return path
 
     def stage(self, find: Callable[[str], Path], destination: Path) -> bool:
         """Copy the tree to `destination`. Return whether the file system kept the modes.
@@ -68,13 +90,26 @@ class Tree:
             made.add(path)
 
         directory(destination)
+        placed: dict[str, str] = {}
         for runfile in self.files:
-            target = destination / self.staged_path(runfile)
+            staged = self.staged_path(runfile)
+            if placed.setdefault(staged, runfile) != runfile:
+                raise TreeError(f"{placed[staged]} and {runfile} would both be staged as {staged}")
+            target = destination / staged
             directory(target.parent)
             shutil.copyfile(find(runfile), target)
             mode = EXECUTABLE_MODE if runfile in self.executables else FILE_MODE
             kept &= _set_mode(target, mode)
         return kept
+
+    def link_roles(self, stage: Path, directory: Path) -> Path | None:
+        """Make a directory where Ansible finds the roles of other repositories by their names."""
+        if not self.roles:
+            return None
+        directory.mkdir()
+        for name, staged in self.roles.items():
+            (directory / name).symlink_to(stage / staged, target_is_directory=True)
+        return directory
 
 
 def _set_mode(path: Path, mode: int) -> bool:

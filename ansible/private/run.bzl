@@ -1,8 +1,7 @@
 """Targets that run an Ansible program."""
 
 load("@bazel_skylib//lib:shell.bzl", "shell")
-load("@rules_ansible_settings//:settings.bzl", "PYTHON_VERSION")
-load("@rules_python//python:defs.bzl", "py_binary", "py_test")
+load(":controller.bzl", "refuse_libraries")
 load(":tree.bzl", "ansible_tree")
 
 NOT_WINDOWS = select({
@@ -17,17 +16,51 @@ HERMETIC_PYTHON = {
     Label("@rules_python//python/config_settings:bootstrap_impl"): "script",
 }
 
-_MAIN = Label("//python/rules_ansible/launcher:main.py")
-_LAUNCHER = Label("//python/rules_ansible/launcher")
+_LAUNCHER = Label("//python/rules_ansible/launcher:run")
+_LINT_LAUNCHER = Label("//python/rules_ansible/launcher:run_lint")
 
-def _program(rule, name, tool, deps, srcs, executables, config, options, tool_args, kwargs):
+def _program_impl(ctx):
+    launcher = ctx.attr.launcher[DefaultInfo]
+    executable = ctx.actions.declare_file(ctx.label.name)
+    ctx.actions.symlink(output = executable, target_file = launcher.files_to_run.executable, is_executable = True)
+    data = ctx.attr.data
+    refuse_libraries(ctx.label, "data", data)
+    return [
+        DefaultInfo(
+            executable = executable,
+            runfiles = ctx.runfiles(ctx.files.data).merge_all(
+                [launcher.default_runfiles] + [target[DefaultInfo].default_runfiles for target in data],
+            ),
+        ),
+        RunEnvironmentInfo(
+            environment = {name: ctx.expand_location(value, data) for name, value in ctx.attr.env.items()},
+            inherited_environment = ctx.attr.env_inherit,
+        ),
+    ]
+
+# The launcher configures itself. If the program did, the content would be built
+# and checked in a second configuration.
+_PROGRAM_ATTRS = {
+    "data": attr.label_list(allow_files = True),
+    "env": attr.string_dict(),
+    "env_inherit": attr.string_list(),
+    "launcher": attr.label(mandatory = True),
+}
+
+ansible_program = rule(implementation = _program_impl, attrs = _PROGRAM_ATTRS, executable = True)
+ansible_program_test = rule(implementation = _program_impl, attrs = _PROGRAM_ATTRS, test = True)
+
+def _program(rule, name, tool, deps, srcs, executables, config, supplies, options, tool_args, kwargs):
     ansible_tree(
         name = name + ".files",
-        srcs = srcs + ([config] if config else []),
+        srcs = srcs,
+        config = config,
         executables = executables,
+        python_deps = kwargs.pop("python_deps", []),
+        supplies = supplies,
         deps = deps,
         tags = ["manual"],
-        testonly = rule == py_test or kwargs.get("testonly", False),
+        testonly = rule == ansible_program_test or kwargs.get("testonly", False),
         visibility = ["//visibility:private"],
         target_compatible_with = NOT_WINDOWS,
     )
@@ -36,17 +69,9 @@ def _program(rule, name, tool, deps, srcs, executables, config, options, tool_ar
         options = options + ["--config=$(rlocationpath %s)" % config]
     rule(
         name = name,
-        srcs = [_MAIN],
-        main = _MAIN,
         args = ["--tool=" + tool, "--tree=$(rlocationpath %s)" % tree] + options + ["--"] + tool_args,
         data = [tree] + ([config] if config else []) + kwargs.pop("data", []),
-        deps = [
-            _LAUNCHER,
-            Label("//ansible:current_lint" if tool == "ansible-lint" else "//ansible:current"),
-        ] + kwargs.pop("python_deps", []),
-        config_settings = HERMETIC_PYTHON,
-        python_version = PYTHON_VERSION,
-        legacy_create_init = 0,
+        launcher = _LINT_LAUNCHER if tool == "ansible-lint" else _LAUNCHER,
         target_compatible_with = kwargs.pop("target_compatible_with", []) + NOT_WINDOWS,
         **kwargs,
     )
@@ -62,13 +87,13 @@ def ansible_binary(name, tool = "ansible-playbook", deps = [], config = None, ar
       name: the target's name.
       tool: the program, such as `ansible-playbook`, `ansible-galaxy` or `ansible-lint`.
       deps: Ansible targets, such as fetched collections.
-      config: the `ansible.cfg` to use. Without one, Ansible searches for its own.
+      config: the `ansible_config` or `ansible.cfg` to use. Without one, Ansible searches for its own.
       args: arguments put before those given to `bazel run`.
-      **kwargs: other `py_binary` attributes, and `python_deps`, more Python libraries for the controller.
+      **kwargs: `data`, `env`, `env_inherit`, the attributes of any target, and `python_deps`, more Python libraries for the controller.
     """
-    _program(py_binary, name, tool, deps, [], [], config, ["--mode=run"], args, kwargs)
+    _program(ansible_program, name, tool, deps, [], [], config, {}, ["--mode=run"], args, kwargs)
 
-def ansible_test(name, args, tool = "ansible-playbook", deps = [], srcs = [], executables = [], config = None, directory = None, require_modes = True, tags = [], **kwargs):
+def ansible_test(name, args, tool = "ansible-playbook", deps = [], srcs = [], executables = [], config = None, supplies = {}, directory = None, require_modes = True, tags = [], **kwargs):
     """Runs an Ansible program on a staged tree; it passes if the program succeeds.
 
     The program sees only the files declared here, staged with fixed modes, an
@@ -86,11 +111,12 @@ def ansible_test(name, args, tool = "ansible-playbook", deps = [], srcs = [], ex
       deps: Ansible targets to stage, including collections.
       srcs: more files to stage.
       executables: more files to stage with mode 0755.
-      config: the `ansible.cfg` to use.
+      config: the `ansible_config` or `ansible.cfg` to use.
+      supplies: files for the unmet references of `deps`, as for `ansible_tree`.
       directory: the staged directory to start in, relative to the workspace. Defaults to this package.
       require_modes: whether to fail if the test's file system does not keep file modes, as on some remote workers.
       tags: Bazel tags. Add `requires-network` to allow the network.
-      **kwargs: other `py_test` attributes, and `python_deps`, more Python libraries for the controller.
+      **kwargs: `data`, `env`, `env_inherit`, the attributes of any test, and `python_deps`, more Python libraries for the controller.
     """
     options = [
         "--mode=test",
@@ -101,4 +127,4 @@ def ansible_test(name, args, tool = "ansible-playbook", deps = [], srcs = [], ex
     if "requires-network" not in tags and "block-network" not in tags:
         tags = tags + ["block-network"]
     kwargs["tags"] = tags
-    _program(py_test, name, tool, deps, srcs, executables, config, options, args, kwargs)
+    _program(ansible_program_test, name, tool, deps, srcs, executables, config, supplies, options, args, kwargs)

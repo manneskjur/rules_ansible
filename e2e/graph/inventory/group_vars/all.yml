@@ -1,0 +1,5 @@
+domain: example.org
+# Encrypted by nobody: decrypting this would fail, and nothing should try.
+unused_secret: !vault |
+  $ANSIBLE_VAULT;1.1;AES256
+  61626364

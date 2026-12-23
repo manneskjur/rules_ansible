@@ -1,0 +1,22 @@
+load("@rules_python//python:defs.bzl", "py_library")
+
+py_library(
+    name = "loud",
+    srcs = ["loud.py"],
+    imports = [".."],
+    visibility = ["//visibility:public"],
+)
+
+py_library(
+    name = "quiet",
+    srcs = ["quiet.py"],
+    data = ["quiet.txt"],
+    imports = [".."],
+    visibility = ["//visibility:public"],
+    deps = [":lower"],
+)
+
+py_library(
+    name = "lower",
+    srcs = ["lower.py"],
+)

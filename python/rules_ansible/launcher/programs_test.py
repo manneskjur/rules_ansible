@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from rules_ansible.launcher import programs
 
@@ -24,6 +25,20 @@ class ProgramsTest(unittest.TestCase):
         for discovery in ("auto", "auto_silent", "auto_legacy", "auto ; a comment"):
             config = self.config(f"[defaults]\ninterpreter_python = {discovery}\n")
             self.assertEqual(programs.choose_interpreter({}, config)[0], sys.executable)
+
+    def test_other_processes_import_what_this_one_can(self):
+        library = self.root / "a library"
+        library.mkdir()
+        (library / "only_here.py").write_text("found = True\n")
+        code = "import only_here, sys, yaml; print(sys.executable)"
+        path = [*sys.path, str(library)]
+        with mock.patch.object(sys, "executable"), mock.patch.object(sys, "path", path):
+            programs.use_private_python(self.root / "python")
+            python = sys.executable
+        ran = subprocess.run(
+            [python, "-I", "-c", code], text=True, capture_output=True, env={}, check=False
+        )
+        self.assertEqual((ran.returncode, ran.stdout.strip()), (0, python), ran.stderr)
 
     def test_a_named_interpreter_stays(self):
         config = self.config("[defaults]\ninterpreter_python = /opt/python\n")
@@ -64,6 +79,21 @@ class ProgramsTest(unittest.TestCase):
         definitions = {"SEALED": {"default": "/etc/ansible/sealed", "ini": []}}
         with self.assertRaisesRegex(SystemExit, "reads SEALED from the host"):
             programs.host_paths(definitions)
+
+    def test_roles_are_added_to_the_configured_path(self):
+        last = Path("/scratch/roles")
+        config = self.config("[defaults]\nroles_path = roles:/shared\n")
+        self.assertEqual(
+            programs.roles_path({}, config, last), f"{self.root}/roles:/shared:/scratch/roles"
+        )
+        environ = {"ANSIBLE_ROLES_PATH": "mine"}
+        self.assertEqual(programs.roles_path(environ, config, last), "mine:/scratch/roles")
+
+    def test_an_ansible_core_that_nothing_was_checked_for_is_refused(self):
+        programs.require_supported_version()
+        refused = self.assertRaisesRegex(SystemExit, "has ansible-core 2.20.4.*2.21 and 2.22")
+        with mock.patch("ansible.release.__version__", "2.20.4"), refused:
+            programs.require_supported_version()
 
     def test_no_collections_means_none_at_all(self):
         settings = programs.collections_environment([], self.root)

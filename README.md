@@ -46,6 +46,159 @@ In a test:
 
 `ansible_binary` is for `bazel run`. It works on the caller's directory, with the caller's home directory and environment. `@rules_ansible//ansible:ansible-playbook` and its siblings are ready-made ones without collections.
 
+## Describe roles, playbooks and inventories
+
+With these rules a test depends on exactly the files its plays can reach, so an edit reruns only the tests it can affect.
+
+```starlark
+# roles/web/BUILD.bazel
+load("@rules_ansible//ansible:defs.bzl", "ansible_role")
+
+ansible_role(
+    name = "web",
+    srcs = glob(["**"], exclude = ["BUILD.bazel"]),
+    edges = {
+        "tasks/main.yml": [
+            "tasks/install.yml",
+            "templates/web.conf.j2",
+            "//roles/common",
+            "@ansible_collections//:ansible.posix",
+        ],
+    },
+    executables = ["files/probe.sh"],
+    visibility = ["//visibility:public"],
+)
+```
+
+```starlark
+# BUILD.bazel
+load("@rules_ansible//ansible:defs.bzl", "ansible_config", "ansible_playbook", "ansible_test")
+
+ansible_config(
+    name = "config",
+    src = "ansible.cfg",
+    plugins = glob(["plugins/**/*.py"]),
+    deps = ["//lib:plugin_helpers"],
+)
+
+ansible_playbook(
+    name = "site",
+    srcs = ["site.yml"],
+    edges = {"site.yml": ["//roles/web"]},
+)
+
+ansible_test(
+    name = "site_test",
+    args = ["-i", "inventory/hosts.yml", "site.yml"],
+    config = ":config",
+    deps = [":site", "//inventory"],
+)
+```
+
+| Rule | What it describes |
+| --- | --- |
+| `ansible_role` | A role, with a target for each file |
+| `ansible_playbook` | A playbook, the task files beside it and its `group_vars` |
+| `ansible_tasks` | Task files outside any role |
+| `ansible_inventory` | An inventory and its variables, with a target for each file |
+| `ansible_collection` | A collection in this repository |
+| `ansible_config` | An `ansible.cfg`, its plugins and the Python libraries they import |
+| `ansible_tree` | Any of these, staged for a Python test of your own |
+
+### One target for each file
+
+| Label | What depends on it |
+| --- | --- |
+| `//roles/web` | A play that runs the role |
+| `//roles/web:web.tasks/install.yml` | A task that includes this file by its path |
+| `//roles/web:web.context` and `//roles/web:web.tasks/install.yml` | A task that runs the role with `tasks_from: install` |
+| `//roles/web:web.all` | Something that reads the whole role |
+
+`web.context` is what the role loads whichever task file runs: its main defaults, vars, handlers and meta, and its plugins. Two roles may run each other's task files, as long as no task file ends up needing itself. If one does, Bazel reports the cycle.
+
+`bazel query 'tests(rdeps(//..., //roles/web:tasks/install.yml))'` lists the tests that an edit of a file reruns.
+
+### Edges are checked
+
+Each build compares `edges` with the content, and fails, with the file and line, on:
+
+- a file that is read but not listed, and an include that names no file
+- a listed label that nothing refers to
+- a role that isn't where Ansible searches: the playbook's `roles`, `roles_path`, and beside the role that runs it
+- a module whose collection isn't listed, or that nothing says which files it reads
+- a path on the controller's own disk, such as `/etc/hosts` or `~/.ssh/id_ed25519`
+
+Files are found in ansible-core's order. Tests compare the two for task files, `copy`, `include_vars`, `lookup`, `fileglob`, `first_found` and template includes. They run against ansible-core 2.21 and 2.22, and `ansible_test` refuses any other release.
+
+It works out literal names, every branch of a conditional between literals, lookups in a literal dictionary, loops over literal lists, `fileglob`, `first_found`, and names with a literal prefix or suffix such as `os-{{ ansible_system }}.yml`. It uses the `vars` of tasks and blocks, but not those of roles, plays or inventories, because something else can override them.
+
+Modules and lookups that read no file of the controller need nothing. Those of ansible-core and the common collections are known. For another collection, the check reads its list of plugins: a module with an action plugin of its own can read any file, so it needs a declaration.
+
+Anything else is an error until you declare it. The error message gives the text to copy:
+
+```starlark
+    # The files a reference may name.
+    dynamic = {"tasks/main.yml::{{ task_file }}": glob(["tasks/os/*.yml"])},
+    # A reference that never names a source file.
+    runtime_paths = ["tasks/main.yml::{{ downloaded_wheel }}"],
+    # A reference whose file belongs to whoever runs the role.
+    caller_supplied = ["tasks/render.yml::{{ item.template }}"],
+```
+
+A declaration settles only what the check can't. If a loop has both literal names and a variable, the literal ones are still checked. A literal name that no file has is declared by itself, as in `"tasks/main.yml::{{ role_path }}/out.json"` for a file that a task writes.
+
+The caller of a role with `caller_supplied` names the files. A playbook that leaves one out doesn't build.
+
+```starlark
+ansible_playbook(
+    name = "site",
+    srcs = ["site.yml", "templates/motd.j2"],
+    playbook = "site.yml",
+    edges = {"site.yml": ["//roles/render"]},
+    supplies = {"//roles/render:tasks/render.yml::{{ item.template }}": ["templates/motd.j2"]},
+)
+```
+
+If roles are neither beside the playbook nor beside the role that runs them, give `roles_path` the same directories as `ansible.cfg` does, relative to the repository's root.
+
+A path joined to `role_path`, `playbook_dir` or `inventory_dir` is a reference wherever it appears in a task, the arguments of `command` and `shell` included. `[python3, "{{ playbook_dir }}/src/report.py"]` needs an edge to that file, and fails if it doesn't exist. A directory counts as every file in it, and the variable alone doesn't count. If it goes through something that the check can't follow, such as `{{ '%s/files/x' | format(role_path) }}`, that needs a declaration. The rest of a command line is not analysed.
+
+`role_path` is always known, as is `playbook_dir` in an `ansible_playbook`. A role or task file that uses `playbook_dir` or `inventory_dir` names its directory in `anchors`, as in `anchors = {"playbook_dir": "playbooks"}`. Any other variable that holds a directory of the repository can be there too: with `{"repo_root": ""}`, the build follows `{{ repo_root }}/files/x` in the same way.
+
+`data` adds what a target needs without referring to it. The check doesn't look for a reason.
+
+Encrypted files are staged as they are. Nothing here decrypts them or needs a password.
+
+A role can come from another Bazel module, as `@other//roles/web`. It is checked like your own, its messages start with `external/other+/`, and an `ansible_test` finds it by its name. A reference of its own that you supply is `@other//roles/web:tasks/main.yml::{{ template }}`.
+
+### Python libraries go in `deps`
+
+`deps` of an `ansible_role`, `ansible_playbook`, `ansible_tasks` or `ansible_config` are the Python libraries that it imports: in its plugins, in its modules, or in a program that a task starts with `{{ ansible_playbook_python }}`. For a library that only one test needs, use the test's `python_deps`. They are built for the controller's Python, whatever the project's own version is. An interpreter that you name yourself doesn't get them.
+
+This is the only way to make a library importable. In `data`, or in the `srcs` of a test, it is refused. A plain `.py` file there is staged, but don't count on importing it.
+
+Any rule that provides rules_python's `PyInfo` works. For aspect_rules_py's, set `common --@aspect_rules_py//py:emit_rules_python_providers` in `.bazelrc`.
+
+### What the check can't tell
+
+- A role's check sees the role's own files and those in its edges. If you add a file elsewhere that Ansible would find first, only a run shows it. The same goes for a role that shadows another.
+- Ansible also searches the roles that led to a role, through its dependencies. The check doesn't, so such a file is reported as missing.
+- What a command runs or reads by any other name. Module names and relative paths in the arguments of `command`, `shell`, `raw` and the like, and of the `pipe` and `lines` lookups, are never guessed at: `python3 -m tools.report` and `sh tools/report.sh` pass without a word. Join the path to one of the directories above, or name the files in `data`.
+- A relative path that a module opens on its target, even with `delegate_to: localhost`.
+- Nothing checks that what you put in `runtime_paths` is never a source file. If a variable holds names of files in the repository, use `dynamic`.
+- Files that `edges` leaves out of a directory in another package, if no role or other rule of this ruleset has them. If a task copies the directory or globs it, the check knows only of the files that you named. Name a `filegroup` that globs the whole directory instead.
+- A path below a directory that another file's variable holds. If `set_fact`, a role default or an include's `vars` sets `here` to `{{ role_path }}`, then `{{ here }}/files/x` in a command isn't seen as a path. Join it to `role_path` itself.
+- A filter or test plugin that opens files.
+- Whether a handler that `notify` names exists ([#3](https://github.com/manneskjur/rules_ansible/issues/3)).
+- Whether `supplies` names the right files, if the caller's `vars` set the name literally ([#4](https://github.com/manneskjur/rules_ansible/issues/4)).
+- What a `PYTHONPATH` from the environment adds to the libraries that a task imports ([#9](https://github.com/manneskjur/rules_ansible/issues/9)).
+- `ansible_tasks` and `ansible_inventory` don't know which playbook loads them. Give `anchors` a `playbook_dir` if they read files beside it.
+- A plain file in `data` or an `ansible_test`'s `srcs`. If it refers to other files, name its own target, such as `:web.templates/web.conf.j2`.
+
+The check asks for more than Ansible reads in two cases: a `first_found` in role defaults ([#5](https://github.com/manneskjur/rules_ansible/issues/5)), and the later alternatives of a nested list in `vars_files` ([#6](https://github.com/manneskjur/rules_ansible/issues/6)).
+
+These mistakes aren't refused yet: a Python library in `edges` ([#7](https://github.com/manneskjur/rules_ansible/issues/7)), and an unsupported release of ansible-core in `ansible_binary` ([#8](https://github.com/manneskjur/rules_ansible/issues/8)).
+
 ## Lock collections
 
 ```shell
@@ -70,7 +223,7 @@ If other modules depend on yours, give `ansible.collections` a `name` of its own
 
 ## Choose the controller
 
-By default you get ansible-core 2.22.1 and ansible-lint 26.11.1, on Python 3.13, whatever your project's own version is. To use your own lock file, register a toolchain, and name the Python that its packages are for:
+The controller can be ansible-core 2.21 or 2.22. The check of `edges` always uses its own Python 3.13 with PyYAML and Jinja. For everything else, by default you get ansible-core 2.22.1 and ansible-lint 26.11.1, on Python 3.13, whatever your project's own version is. To use your own lock file, register a toolchain, and name the Python that its packages are for:
 
 ```starlark
 # BUILD.bazel
@@ -101,10 +254,12 @@ The packages can be any targets with rules_python's `PyInfo`. Packages from aspe
 ```shell
 bazel test //...
 (cd e2e/toolchain && bazel test //...)
-(cd e2e/own_lock && bazel test //...)
+(cd e2e/own_lock && bazel test //... @rules_ansible//python/rules_ansible/resolver:search_test)
+(cd e2e/graph && bazel test //...)
 (cd e2e/older_python && bazel test //...)
 (cd e2e/modules && bazel test //...)
 python3 e2e/toolchain_check.py
+python3 e2e/graph_check.py
 python3 e2e/modules_check.py
 ```
 
@@ -113,7 +268,11 @@ To update the bundled packages, edit `requirements/requirements.in` and run:
 ```shell
 cd requirements
 uv pip compile --universal --python-version 3.13 --generate-hashes --no-annotate --no-strip-markers --upgrade requirements.in -o lock.txt
+cd ..
+bazel run //python/rules_ansible/resolver:update_routing
 ```
+
+Another release of ansible-core also needs `SUPPORTED` in [programs.py](python/rules_ansible/launcher/programs.py), once `search_test` passes with it. `e2e/own_lock` runs that test with the oldest.
 
 Pushing a tag such as `v0.1.0` tests it and publishes the archive, with the version written into its `MODULE.bazel`. `.bcr/` has the templates for the Bazel Central Registry.
 

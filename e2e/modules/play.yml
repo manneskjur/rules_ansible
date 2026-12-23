@@ -1,0 +1,14 @@
+- name: Run a role of another module
+  hosts: all
+  gather_facts: false
+  vars:
+    greet_footer: footer.j2
+    greet_directory: "{{ lookup('ansible.builtin.env', 'TEST_TMPDIR') }}"
+  roles:
+    - greet
+  tasks:
+    - name: Check what it did
+      ansible.builtin.assert:
+        that:
+          - common_ran
+          - greeting == 'Hello from greet'

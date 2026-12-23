@@ -1,0 +1,90 @@
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
+load("//ansible/private:run.bzl", "HERMETIC_PYTHON", "NOT_WINDOWS")  # buildifier: disable=bzl-visibility
+
+# It never imports Ansible, so it has its own interpreter and packages whatever
+# controller is registered, and it runs on Windows.
+PYTHON_VERSION = "3.13"
+
+py_library(
+    name = "resolver",
+    srcs = [
+        "__init__.py",
+        "check.py",
+        "documents.py",
+        "expressions.py",
+        "extract.py",
+        "index.py",
+        "main.py",
+        "modules.py",
+        "paths.py",
+        "references.py",
+        "routing.py",
+    ],
+    data = ["routing.json"],
+    imports = ["../.."],
+    visibility = ["//visibility:public"],
+    deps = [
+        "@rules_ansible_pip//jinja2",
+        "@rules_ansible_pip//pyyaml",
+    ],
+)
+
+py_binary(
+    name = "actions",
+    srcs = ["main.py"],
+    config_settings = HERMETIC_PYTHON,
+    legacy_create_init = 0,
+    main = "main.py",
+    python_version = PYTHON_VERSION,
+    visibility = ["//visibility:public"],
+    deps = [":resolver"],
+)
+
+[
+    py_test(
+        name = name,
+        size = "small",
+        srcs = [name + ".py"],
+        legacy_create_init = 0,
+        python_version = PYTHON_VERSION,
+        deps = [":resolver"],
+    )
+    for name in [
+        "check_test",
+        "main_test",
+        "references_test",
+    ]
+]
+
+# What ansible-core itself has and finds is the reference.
+[
+    py_test(
+        name = name,
+        srcs = [name + ".py"],
+        legacy_create_init = 0,
+        python_version = PYTHON_VERSION,
+        shard_count = shards,
+        target_compatible_with = NOT_WINDOWS,
+        deps = [
+            ":resolver",
+            "//ansible:current",
+        ],
+    )
+    for name, shards in {
+        "routing_test": None,
+        "search_test": 8,
+    }.items()
+]
+
+py_binary(
+    name = "update_routing",
+    srcs = ["routing.py"],
+    legacy_create_init = 0,
+    main = "routing.py",
+    python_version = PYTHON_VERSION,
+    target_compatible_with = NOT_WINDOWS,
+    deps = [
+        ":resolver",
+        "//ansible:current",
+    ],
+)

@@ -1,6 +1,7 @@
 load("@aspect_rules_py//py:defs.bzl", "py_library")
-load("@rules_ansible//ansible:defs.bzl", "ansible_test")
+load("@rules_ansible//ansible:defs.bzl", "ansible_playbook", "ansible_tasks", "ansible_test")
 load("@rules_ansible//ansible:toolchain.bzl", "ansible_toolchain")
+load("@rules_python//python:defs.bzl", rules_python_library = "py_library")
 
 # aspect_rules_py's packages have a provider of its own. With the flag set in
 # .bazelrc, its libraries also provide the one rules_python shares.
@@ -47,4 +48,62 @@ ansible_test(
     name = "settings_test",
     srcs = ["settings.yml"],
     args = ["settings.yml"],
+)
+
+# Libraries of either rule set. aspect_rules_py's have their sources in PyInfo,
+# not in their runfiles.
+py_library(
+    name = "from_aspect",
+    srcs = ["src/play/from_aspect.py"],
+    imports = ["src/play"],
+    deps = [":below_aspect"],
+)
+
+py_library(
+    name = "below_aspect",
+    srcs = ["src/below/below_aspect.py"],
+    imports = ["src/below"],
+)
+
+rules_python_library(
+    name = "from_rules_python",
+    srcs = ["src/play/from_rules_python.py"],
+    imports = ["src/play"],
+)
+
+py_library(
+    name = "from_tasks",
+    srcs = ["src/tasks/from_tasks.py"],
+    imports = ["src/tasks"],
+)
+
+ansible_tasks(
+    name = "shared",
+    srcs = ["shared.yml"],
+    anchors = {"playbook_dir": ""},
+    edges = {"shared.yml": ["tools/names.py"]},
+    deps = [":from_tasks"],
+)
+
+ansible_playbook(
+    name = "libraries",
+    srcs = ["libraries.yml"],
+    edges = {
+        "libraries.yml": [
+            "tools/names.py",
+            ":shared.shared.yml",
+        ],
+    },
+    deps = [
+        ":from_aspect",
+        ":from_rules_python",
+    ],
+)
+
+ansible_test(
+    name = "libraries_test",
+    # src/undeclared is in no `deps`, but its files are staged.
+    srcs = glob(["src/undeclared/*.py"]),
+    args = ["libraries.yml"],
+    deps = [":libraries"],
 )

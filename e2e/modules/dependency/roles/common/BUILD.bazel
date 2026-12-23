@@ -1,0 +1,7 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_role")
+
+ansible_role(
+    name = "common",
+    srcs = ["tasks/main.yml"],
+    visibility = ["//visibility:public"],
+)

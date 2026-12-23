@@ -1,0 +1,5 @@
+---
+- name: Import the library of these tasks
+  ansible.builtin.command:
+    argv: ["{{ ansible_playbook_python }}", -P, "{{ playbook_dir }}/tools/names.py", from_tasks]
+  changed_when: false

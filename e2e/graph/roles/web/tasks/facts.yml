@@ -1,0 +1,3 @@
+- name: Set a fact
+  ansible.builtin.set_fact:
+    web_facts: true

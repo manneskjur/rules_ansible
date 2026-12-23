@@ -11,10 +11,10 @@ controller.python(version = "3.12")
 
 with Workspace("modules") as workspace:
 
-    def refuses(path: str, old: str, new: str, message: str) -> None:
+    def refuses(path: str, old: str, new: str, message: str, *command: str) -> None:
         original = (workspace.root / path).read_text()
         workspace.replace(path, old, new)
-        output = workspace.fails("build", "--nobuild", "//:collections_test")
+        output = workspace.fails(*(command or ("build", "--nobuild", "//:collections_test")))
         assert message in output, f"expected {message!r} in:\n{output}"
         (workspace.root / path).write_text(original)
 
@@ -25,6 +25,32 @@ with Workspace("modules") as workspace:
         "ansible.collections(\n",
         'ansible.collections(\n    name = "dependency_collections",\n',
         "e2e_modules and dependency both name a collections repository",
+    )
+    # A role of another module is checked like the project's own.
+    role = "external/dependency+/roles/greet"
+    refuses(
+        "dependency/roles/greet/BUILD.bazel",
+        '            "templates/greeting.j2",\n',
+        "",
+        f"reads {role}/templates/greeting.j2, which is not in its `edges`",
+        "build",
+        "//:play",
+    )
+    refuses(
+        "dependency/roles/greet/BUILD.bazel",
+        '            "//roles/common",\n',
+        "",
+        f"Ansible looks for it at {role.removesuffix('greet')}common",
+        "build",
+        "//:play",
+    )
+    refuses(
+        "BUILD.bazel",
+        "    supplies = {",
+        "    supplies = {} and {",
+        "@@dependency+//roles/greet:tasks/main.yml::{{ greet_footer }}",
+        "build",
+        "//:play",
     )
     refuses(MODULE, "\nansible = ", f"{CONTROLLER}\nansible = ", "only the root module can set")
 

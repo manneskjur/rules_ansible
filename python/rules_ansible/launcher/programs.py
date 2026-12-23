@@ -10,6 +10,7 @@ import os
 import re
 import shlex
 import sys
+import sysconfig
 from collections.abc import Iterable, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,6 +29,10 @@ PROGRAMS = {
     "ansible-pull": "ansible.cli.pull:main",
     "ansible-vault": "ansible.cli.vault:main",
 }
+
+#: The releases of ansible-core that content is checked for. How it searches for
+#: files can change with each.
+SUPPORTED = ("2.21", "2.22")
 
 _INTERPRETER = "ANSIBLE_PYTHON_INTERPRETER"
 
@@ -75,6 +80,32 @@ def _definitions() -> dict[str, Any]:
     path = Path(spec.submodule_search_locations[0]) / "config" / "base.yml"
     loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
     return yaml.load(path.read_bytes(), Loader=loader)
+
+
+def require_supported_version() -> None:
+    from ansible.release import __version__ as version
+
+    if ".".join(version.split(".")[:2]) not in SUPPORTED:
+        sys.exit(
+            f"The Ansible toolchain has ansible-core {version}. This version of rules_ansible"
+            f" checks content for {' and '.join(SUPPORTED)}"
+        )
+
+
+def roles_path(environ: Mapping[str, str], config: Path | None, last: Path) -> str:
+    """The configured search path for roles, with `last` at its end."""
+    value = environ.get("ANSIBLE_ROLES_PATH")
+    if value is None:
+        listed = (configured(config, "defaults", "roles_path") or "").strip("'\"")
+        # A file's paths are relative to it; those of the environment are not.
+        value = os.pathsep.join(
+            path
+            if config is None or path.startswith(("/", "~", "$", "{{"))
+            else f"{config.parent}/{path}"
+            for path in listed.split(os.pathsep)
+            if path
+        )
+    return os.pathsep.join(filter(None, [value, str(last)]))
 
 
 def collections_environment(directories: Sequence[Path], empty: Path) -> dict[str, str]:
@@ -141,6 +172,27 @@ def configured(config: Path | None, section: str, key: str) -> str | None:
     parser.read(config, encoding="utf-8")
     value = parser.get(section, key, fallback=None)
     return None if value is None else value.strip()
+
+
+def use_private_python(directory: Path) -> None:
+    """Make `sys.executable` a Python that imports what this process can.
+
+    Ansible starts modules with it, and names it `ansible_playbook_python`. It
+    is a virtual environment, not a PYTHONPATH, so that any other Python that a
+    task starts is left alone.
+    """
+    program = directory / "bin" / "python3"
+    program.parent.mkdir(parents=True)
+    program.symlink_to(os.path.abspath(sys._base_executable))
+    home = Path(sys.base_prefix).absolute() / "bin"
+    (directory / "pyvenv.cfg").write_text(
+        f"home = {home}\ninclude-system-site-packages = false\n", encoding="utf-8"
+    )
+    packages = Path(sysconfig.get_path("purelib", "venv", {"base": str(directory)}))
+    packages.mkdir(parents=True)
+    paths = "".join(f"{os.path.abspath(path)}\n" for path in sys.path if path)
+    (packages / "rules_ansible.pth").write_text(paths, encoding="utf-8")
+    sys.executable = str(program)
 
 
 def choose_interpreter(environ: Mapping[str, str], config: Path | None) -> tuple[str | None, str]:

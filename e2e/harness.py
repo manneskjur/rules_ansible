@@ -66,6 +66,16 @@ class Workspace:
                 (cached if reused else ran).add(label)
         return ran, cached
 
+    def aquery(self, expression: str) -> str:
+        completed = self.bazel("aquery", expression)
+        assert completed.returncode == 0, completed.stderr
+        return completed.stdout
+
+    def query(self, expression: str) -> set[str]:
+        completed = self.bazel("query", expression)
+        assert completed.returncode == 0, completed.stderr
+        return set(completed.stdout.split())
+
     def fails(self, *arguments: str) -> str:
         """Run a command that must fail, and return what it said."""
         completed = self.bazel(*arguments)
