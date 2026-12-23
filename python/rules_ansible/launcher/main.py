@@ -52,6 +52,7 @@ def main() -> None:
 
 def _run(options, find, collections: list[Path], arguments: list[str]) -> None:
     with tempfile.TemporaryDirectory(prefix="ansible-") as scratch:
+        programs.use_private_python(Path(scratch) / "python")
         os.environ.update(programs.collections_environment(collections, Path(scratch)))
         os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
         sys.dont_write_bytecode = True
@@ -78,6 +79,7 @@ def _test(options, tree: Tree, find, collections: list[Path], arguments: list[st
     if any(root.startswith("ansible_collections/") for root in tree.roots.values()):
         collections = [stage, *collections]
     config = stage / tree.staged_path(options.config) if options.config else None
+    programs.use_private_python(scratch / "python")
     interpreter, reason = programs.choose_interpreter(os.environ, config)
     print(f"rules_ansible: modules run under {reason}", file=sys.stderr)
     os.environ.update(programs.private_environment(scratch, os.environ, config))

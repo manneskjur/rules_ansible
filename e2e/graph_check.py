@@ -1,5 +1,7 @@
 """What each edit reruns, and which wrong targets fail, in e2e/graph."""
 
+import json
+
 from harness import Workspace
 
 WEB, DB, RENDER = "//:web_test", "//:db_test", "//:render_test"
@@ -34,6 +36,25 @@ with Workspace("graph") as workspace:
         targets = [line.strip() for line in lines if line.startswith("  Target: ")]
         assert targets, f"no {mnemonic} in {lines}"
         assert len(targets) == len(set(targets)), f"{mnemonic} runs more than once: {targets}"
+
+    # The packages of the checks and the controller are locked for workers that
+    # are not like this machine. Tests for one also need its C++ toolchain, for
+    # Bazel's own tools, so this builds only the libraries.
+    resolver = "@rules_ansible//python/rules_ansible/resolver"
+    controller = "@rules_ansible//ansible:current_lint"
+    for system, cpu, *targets in (
+        ("linux", "aarch64", resolver, controller),
+        ("linux", "x86_64", resolver, controller),
+        ("macos", "aarch64", resolver, controller),
+        ("macos", "x86_64", resolver, controller),
+        ("windows", "x86_64", resolver),
+    ):
+        name = f"{system}_{cpu}"
+        constraints = json.dumps([f"@platforms//os:{system}", f"@platforms//cpu:{cpu}"])
+        with (workspace.root / "lib/BUILD.bazel").open("a") as file:
+            file.write(f'\nplatform(name = "{name}", constraint_values = {constraints})\n')
+        completed = workspace.bazel("build", "--nobuild", f"--platforms=//lib:{name}", *targets)
+        assert completed.returncode == 0, completed.stderr
 
     # One leaf task file of a role that two plays use, each through other files.
     reruns("roles/web/tasks/install/posix.yml", "Install", "Install it", WEB)

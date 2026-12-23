@@ -2,3 +2,8 @@
   ansible.builtin.include_role:
     name: web
     tasks_from: register
+
+- name: Run a module that imports a library
+  hush:
+    text: HUSH
+  register: db_hushed

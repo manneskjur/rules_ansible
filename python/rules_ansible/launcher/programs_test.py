@@ -26,6 +26,20 @@ class ProgramsTest(unittest.TestCase):
             config = self.config(f"[defaults]\ninterpreter_python = {discovery}\n")
             self.assertEqual(programs.choose_interpreter({}, config)[0], sys.executable)
 
+    def test_other_processes_import_what_this_one_can(self):
+        library = self.root / "a library"
+        library.mkdir()
+        (library / "only_here.py").write_text("found = True\n")
+        code = "import only_here, sys, yaml; print(sys.executable)"
+        path = [*sys.path, str(library)]
+        with mock.patch.object(sys, "executable"), mock.patch.object(sys, "path", path):
+            programs.use_private_python(self.root / "python")
+            python = sys.executable
+        ran = subprocess.run(
+            [python, "-I", "-c", code], text=True, capture_output=True, env={}, check=False
+        )
+        self.assertEqual((ran.returncode, ran.stdout.strip()), (0, python), ran.stderr)
+
     def test_a_named_interpreter_stays(self):
         config = self.config("[defaults]\ninterpreter_python = /opt/python\n")
         chosen, reason = programs.choose_interpreter({}, config)

@@ -15,6 +15,6 @@ ansible_role(
         ],
     },
     visibility = ["//visibility:public"],
-    # What filter_plugins/whisper.py imports.
+    # What filter_plugins/whisper.py and library/hush.py import.
     deps = ["//lib:quiet"],
 )

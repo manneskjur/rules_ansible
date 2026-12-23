@@ -165,7 +165,7 @@ A path joined to `role_path`, `playbook_dir` or `inventory_dir` is a reference w
 
 `role_path` is always known, as is `playbook_dir` in an `ansible_playbook`. A role or task file that uses `playbook_dir` or `inventory_dir` names its directory in `anchors`, as in `anchors = {"playbook_dir": "playbooks"}`. Any other variable that holds a directory of the repository can be there too: with `{"repo_root": ""}`, the build follows `{{ repo_root }}/files/x` in the same way.
 
-`data` adds what a target needs without referring to it. The check doesn't look for a reason. `deps` of a role or an `ansible_config` are the Python libraries that its plugins import. They are built for the controller's Python, whatever the project's own version is.
+`data` adds what a target needs without referring to it. The check doesn't look for a reason. `deps` of a role or an `ansible_config` are the Python libraries that its plugins and modules import. They are built for the controller's Python, whatever the project's own version is. What a task starts with `ansible_playbook_python`, or with the interpreter that modules get by default, can import them too.
 
 Encrypted files are staged as they are. Nothing here decrypts them or needs a password.
 
@@ -178,6 +178,7 @@ A role can come from another Bazel module, as `@other//roles/web`. It is checked
 - What a command runs or reads by any other name. Module names and relative paths in the arguments of `command`, `shell`, `raw` and the like, and of the `pipe` and `lines` lookups, are never guessed at: `python3 -m tools.report` and `sh tools/report.sh` pass without a word. Join the path to one of the directories above, or name the files in `data`.
 - A relative path that a module opens on its target, even with `delegate_to: localhost`.
 - Nothing checks that what you put in `runtime_paths` is never a source file. If a variable holds names of files in the repository, use `dynamic`.
+- Files that `edges` leaves out of a directory in another package. If a task copies the directory or globs it, the check knows only of the files that you named. Name a `filegroup` that globs the whole directory instead.
 - A filter or test plugin that opens files.
 - Whether a handler that `notify` names exists. Handlers belong to the whole play, so no single file can tell.
 - `ansible_tasks` and `ansible_inventory` don't know which playbook loads them. Give `anchors` a `playbook_dir` if they read files beside it.
