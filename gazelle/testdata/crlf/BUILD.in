@@ -1,1 +1,3 @@
 # gazelle:ansible_anchor root
+
+exports_files(["tasks/a.yml"])

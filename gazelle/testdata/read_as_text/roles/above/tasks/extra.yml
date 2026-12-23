@@ -1,0 +1,1 @@
+- ansible.builtin.copy: {src: motd, dest: /srv}

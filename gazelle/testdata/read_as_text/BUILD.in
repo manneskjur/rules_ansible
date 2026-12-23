@@ -1,0 +1,23 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_tasks")
+
+exports_files([
+    "other.yml",
+    "site.yml",
+    "tasks/both.yml",
+])
+
+ansible_tasks(
+    name = "shared",
+    srcs = [
+        "templates/part.j2",
+        "templates/x.j2",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+genrule(
+    name = "make",
+    outs = ["made.txt"],
+    cmd = "echo > $@",
+    visibility = ["//visibility:public"],
+)

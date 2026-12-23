@@ -6,6 +6,9 @@ ansible_role(
         ["**"],
         exclude = ["BUILD.bazel"],
     ),
+    anchors = {
+        "playbook_dir": "deploy",
+    },
     edges = {
         "meta/main.yml": ["//deploy/roles/common"],
         "tasks/install.yml": [
@@ -13,7 +16,11 @@ ansible_role(
             "files/static/more/b.css",
             "templates/page.html.j2",
         ],
-        "tasks/main.yml": ["tasks/install.yml"],
+        "tasks/main.yml": [
+            "tasks/install.yml",
+            "//deploy:shared.templates/motd.j2",
+            "//deploy:site.yml",
+        ],
         "templates/page.html.j2": ["templates/header.html.j2"],
     },
     visibility = ["//visibility:public"],

@@ -1,0 +1,42 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_role")
+
+ansible_role(
+    name = "web",
+    srcs = glob(
+        ["**"],
+        exclude = ["BUILD.bazel"],
+    ),
+    anchors = {
+        "playbook_dir": "",
+    },
+    edges = {
+        "tasks/main.yml": [
+            "tasks/texts.yml",
+            "tasks/twice.yml",
+            "//:site.yml",
+            "//:tasks/both.yml",
+            "//roles/above:above.context",
+            "//roles/above:above.files/motd",
+            "//roles/above:above.tasks/extra.yml",
+            "//roles/above:tasks/main.yml",
+        ],
+        "tasks/texts.yml": [
+            "//roles/above:tasks/made.yml",
+            "//roles/bundled:files/motd",
+            "//roles/by_key:tasks/main.yml",
+            "//roles/by_variable:tasks/main.yml",
+            "//roles/runner:files/kept.txt",
+            "//roles/runner:files/steps.yml",
+            "//roles/runner:runner.tests/play.yml",
+            "//roles/runner:templates/chosen.j2",
+            "//roles/runner:tests/test.yml",
+            "//roles/with_kept:tasks/main.yml",
+            "//roles/without:without.tasks/main.yml",
+            "//roles/without_variable:without_variable.tasks/main.yml",
+            "//varied:bare.yml",
+            "//with_plugins:bare.yml",
+        ],
+        "tasks/twice.yml": ["//:shared.templates/x.j2"],
+    },
+    visibility = ["//visibility:public"],
+)

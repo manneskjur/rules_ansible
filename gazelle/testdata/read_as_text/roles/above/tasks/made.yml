@@ -1,0 +1,1 @@
+- ansible.builtin.copy: {src: "{{ playbook_dir }}/made.txt", dest: /srv}

@@ -1,0 +1,13 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_playbook")
+
+exports_files(["bare.yml"])
+
+ansible_playbook(
+    name = "bare",
+    srcs = ["bare.yml"],
+    edges = {
+        "group_vars/all.yml": ["//:other.yml"],
+    },
+    vars = glob(["group_vars/**"]),
+    visibility = ["//visibility:public"],
+)

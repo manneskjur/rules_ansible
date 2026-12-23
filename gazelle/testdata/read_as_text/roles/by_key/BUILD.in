@@ -1,0 +1,17 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_role")
+
+# gazelle:ansible_extension disabled
+
+MAIN = "tasks/main.yml"
+
+exports_files(["tasks/main.yml"])
+
+ansible_role(
+    name = "by_key",
+    srcs = glob(
+        ["**"],
+        exclude = ["BUILD.bazel"],
+    ),
+    edges = {MAIN: ["//roles/web"]},
+    visibility = ["//visibility:public"],
+)

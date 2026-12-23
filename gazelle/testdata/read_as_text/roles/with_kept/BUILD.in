@@ -1,0 +1,13 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_role")
+
+exports_files(["tasks/main.yml"])
+
+ansible_role(
+    name = "with_kept",
+    srcs = glob(
+        ["**"],
+        exclude = ["BUILD.bazel"],
+    ),
+    edges = {"tasks/main.yml": ["//roles/web"]},  # keep
+    visibility = ["//visibility:public"],
+)

@@ -42,7 +42,19 @@ func (l *ansibleLang) Resolve(
 	edges := edgesValue{}
 	for _, file := range sortedKeys(u.found.Needs) {
 		labels := []string{}
+		texts := []need{}
 		for _, one := range u.found.Needs[file] {
+			if one.File != "" && one.Content == "" {
+				texts = append(texts, one)
+				continue
+			}
+			labels = append(labels, l.labels(c, ix, u, from, one)...)
+		}
+		for _, one := range texts {
+			// The target that checks a file also has it for what reads it as text.
+			if to, ok := l.owner(c, ix, one.File); ok && contains(labels, short(l.target(to, one.File), from)) {
+				continue
+			}
 			labels = append(labels, l.labels(c, ix, u, from, one)...)
 		}
 		if labels = sorted(labels); len(labels) > 0 {
@@ -65,7 +77,7 @@ func (l *ansibleLang) Resolve(
 	}
 	extra := []string{}
 	for _, file := range u.extra {
-		extra = append(extra, l.fileLabel(c, ix, u, from, file, false))
+		extra = append(extra, l.fileLabel(c, ix, u, from, file, false, false))
 	}
 	if u.kind == configKind {
 		set("plugins", listValue{items: sorted(extra)}, len(extra) == 0)
@@ -93,7 +105,7 @@ func (l *ansibleLang) labels(
 ) []string {
 	switch {
 	case one.File != "":
-		return []string{l.fileLabel(c, ix, u, from, one.File, one.Refers)}
+		return []string{l.fileLabel(c, ix, u, from, one.File, one.Refers, one.Content == "")}
 	case one.Collection != "":
 		return []string{l.collectionLabel(c, ix, from, one.Collection)}
 	}

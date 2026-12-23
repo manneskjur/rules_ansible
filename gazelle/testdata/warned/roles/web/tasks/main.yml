@@ -1,2 +1,3 @@
 - copy: {src: ../../../lib/one.txt, dest: /srv}
 - include_tasks: absent.yml
+- debug: {msg: "{{ lookup('file', playbook_dir ~ '/site.yml') }}"}

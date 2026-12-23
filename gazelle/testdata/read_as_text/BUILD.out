@@ -1,0 +1,56 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_playbook", "ansible_tasks")
+
+exports_files([
+    "other.yml",
+    "site.yml",
+    "tasks/both.yml",
+])
+
+ansible_tasks(
+    name = "shared",
+    srcs = [
+        "tasks/both.yml",
+        "tasks/hash.yml",
+        "templates/part.j2",
+        "templates/x.j2",
+    ],
+    anchors = {
+        "playbook_dir": "",
+    },
+    edges = {
+        "tasks/both.yml": ["//roles/web"],
+        "tasks/hash.yml": ["other.yml"],
+        "templates/x.j2": ["templates/part.j2"],
+    },
+    visibility = ["//visibility:public"],
+)
+
+genrule(
+    name = "make",
+    outs = ["made.txt"],
+    cmd = "echo > $@",
+    visibility = ["//visibility:public"],
+)
+
+ansible_playbook(
+    name = "other",
+    srcs = ["other.yml"],
+    edges = {
+        "other.yml": [":shared.tasks/hash.yml"],
+    },
+    visibility = ["//visibility:public"],
+)
+
+ansible_playbook(
+    name = "site",
+    srcs = ["site.yml"],
+    edges = {
+        "site.yml": [
+            ":other",
+            ":shared.tasks/both.yml",
+            "//roles/above",
+            "//roles/web",
+        ],
+    },
+    visibility = ["//visibility:public"],
+)

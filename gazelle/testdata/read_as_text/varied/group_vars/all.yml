@@ -1,0 +1,1 @@
+text: "{{ lookup('ansible.builtin.file', playbook_dir + '/../other.yml') }}"

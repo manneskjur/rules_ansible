@@ -13,6 +13,7 @@ CASES = [
     "maintained",
     "missing",
     "project",
+    "read_as_text",
     "warned",
 ]
 

@@ -1,0 +1,10 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_playbook")
+
+exports_files(["bare.yml"])
+
+ansible_playbook(
+    name = "bare",
+    srcs = ["bare.yml"],
+    data = ["filter_plugins/none.py"],
+    visibility = ["//visibility:public"],
+)

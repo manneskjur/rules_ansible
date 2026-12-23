@@ -1,2 +1,14 @@
 - name: Include another file
   ansible.builtin.import_tasks: install.yml
+- name: Read the playbook that runs this role
+  ansible.builtin.assert:
+    that: lookup('ansible.builtin.file', playbook_dir + '/site.yml') is search('- web')
+- name: Read a template of the playbook's by a variable
+  vars:
+    web_motd: "{{ playbook_dir }}/templates/motd.j2"
+  block:
+    - name: Write the greeting
+      ansible.builtin.template:
+        src: "{{ web_motd }}"
+        dest: "{{ web_directory.path }}/motd"
+        mode: "0644"

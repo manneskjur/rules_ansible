@@ -1,0 +1,17 @@
+- ansible.builtin.debug:
+    msg: "{{ lookup('ansible.builtin.file', playbook_dir + '/' + item) }}"
+  loop:
+    - with_plugins/bare.yml
+    - roles/above/tasks/made.yml
+    - roles/without/tasks/main.yml
+    - roles/bundled/files/motd
+    - roles/runner/files/kept.txt
+    - roles/runner/files/steps.yml
+    - roles/runner/templates/chosen.j2
+    - roles/runner/tests/play.yml
+    - roles/runner/tests/test.yml
+    - varied/bare.yml
+    - roles/by_variable/tasks/main.yml
+    - roles/by_key/tasks/main.yml
+    - roles/without_variable/tasks/main.yml
+    - roles/with_kept/tasks/main.yml

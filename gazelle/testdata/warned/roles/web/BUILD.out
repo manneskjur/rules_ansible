@@ -6,8 +6,14 @@ ansible_role(
         ["**"],
         exclude = ["BUILD.bazel"],
     ),
+    anchors = {
+        "playbook_dir": "",
+    },
     edges = {
-        "tasks/main.yml": ["//lib:one.txt"],
+        "tasks/main.yml": [
+            "//:site.yml",
+            "//lib:one.txt",
+        ],
     },
     visibility = ["//visibility:public"],
 )

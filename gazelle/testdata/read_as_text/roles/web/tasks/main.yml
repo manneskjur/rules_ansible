@@ -1,0 +1,8 @@
+- ansible.builtin.debug: {msg: "{{ lookup('ansible.builtin.file', playbook_dir + '/site.yml') | hash }}"}
+- ansible.builtin.debug: {msg: "{{ lookup('ansible.builtin.file', role_path + '/../above/tasks/main.yml') | hash }}"}
+- ansible.builtin.copy: {src: "{{ role_path }}/../above/files/motd", dest: /etc}
+- ansible.builtin.debug: {msg: "{{ lookup('ansible.builtin.file', playbook_dir + '/tasks/both.yml') | hash }}"}
+- ansible.builtin.include_tasks: twice.yml
+- ansible.builtin.include_tasks: texts.yml
+- ansible.builtin.include_role: {name: above, tasks_from: extra}
+- ansible.builtin.debug: {msg: "{{ lookup('ansible.builtin.file', role_path + '/../above/tasks/extra.yml') | hash }}"}
