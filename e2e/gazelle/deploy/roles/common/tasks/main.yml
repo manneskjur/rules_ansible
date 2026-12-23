@@ -1,1 +1,4 @@
 - {name: Say hi, ansible.builtin.debug: {msg: hi}}
+- name: Read those tasks as text
+  ansible.builtin.assert:
+    that: lookup('ansible.builtin.file', role_path + '/files/steps.yml') is search('greeting')

@@ -6,6 +6,12 @@ ansible_role(
         ["**"],
         exclude = ["BUILD.bazel"],
     ),
+    edges = {
+        "files/steps.yml": ["files/greeting.txt"],
+        "tasks/check.yml": ["files/steps.yml"],
+        "tasks/main.yml": ["files/steps.yml"],
+        "tests/test.yml": ["//deploy/roles/web"],
+    },
     visibility = ["//visibility:public"],
 )
 

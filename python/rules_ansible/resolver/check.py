@@ -233,15 +233,12 @@ class Checker:
     def check(self) -> list[str]:
         kinds = self._placed()
         entry = self.unit.entry
-        if (
-            entry
-            and entry not in kinds
-            and (kind := guess_content(entry, self.unit.role, self.files[entry]))
-        ):
-            kinds[entry] = kind
-        self._follow(kinds)
+        if entry and entry not in kinds:
+            kinds |= self._guessed({entry})
+        read = self._follow(kinds)
+        read |= self._guess_rest(read)
         self._dynamic()
-        self._stale()
+        self._stale(read)
         return self.problems
 
     def _placed(self) -> dict[str, str]:
@@ -251,6 +248,19 @@ class Checker:
             for path in self.unit.covered
             if (kind := content_of(path, self.unit.role, self.unit.kinds))
         }
+
+    def _guessed(self, paths: set[str]) -> dict[str, str]:
+        """What files hold whose place doesn't say so, judged by their content."""
+        return {
+            path: kind
+            for path in sorted(paths)
+            if (file := self.files.get(path))
+            and (kind := guess_content(path, self.unit.role, file))
+        }
+
+    def _guess_rest(self, read: set[str]) -> set[str]:
+        """Check the files that nothing includes, each of which has a target, too."""
+        return self._follow(self._guessed(self.unit.covered - read))
 
     def _follow(self, kinds: dict[str, str]) -> set[str]:
         """Check files of these kinds and all that they include. Return their paths."""
@@ -708,8 +718,16 @@ class Checker:
                 f"uses the collection {reference.text}, which is not in its `edges`",
             )
 
-    def _stale(self) -> None:
+    def _stale(self, read: set[str]) -> None:
+        """Report what nothing needs.
+
+        A target that only copies a file, say, can't tell what another one that
+        includes it needs. The target of the whole rule can.
+        """
+        is_whole = self.unit.covered >= set(self.unit.files)
         for path, edges in self.unit.edges.items():
+            if not is_whole and path not in read:
+                continue
             for edge in edges:
                 if edge in self.used[path]:
                     continue
@@ -719,6 +737,8 @@ class Checker:
                 self.problem(path, f"{reason} {edge.label!r}; remove it from `edges`")
         for name in ("dynamic", "runtime_paths", "caller_supplied"):
             for key in sorted(set(getattr(self.unit, name)) - self.declared):
+                if not is_whole and key.partition("::")[0] not in read:
+                    continue
                 self.problem(
                     key.partition("::")[0],
                     f"nothing needs {self._spelled(key)!r}; remove it from `{name}`",
