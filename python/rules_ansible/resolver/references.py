@@ -87,6 +87,8 @@ DELIMITERS = tuple(
 #: Whatever a file is included as, `Extractor.extract` can read it as one of these.
 #: What a module's text without a name stands for, if it takes any.
 FREE_FORM = (("file",), ("cmd",))
+#: Ansible's own variables that hold a directory. A path joined to one is always a reference.
+MAGIC_DIRECTORIES = frozenset({"inventory_dir", "playbook_dir", "role_path"})
 LOOKUP_FUNCTIONS = ("lookup", "query", "q")
 CONTENTS = ("tasks", "handlers", "vars", "template", "playbook", "meta")
 
@@ -217,7 +219,7 @@ class Extractor:
 
     def __init__(self, path: str, anchors: Iterable[str] = ()):
         self.path = path
-        self.anchors = frozenset(anchors) | {"role_path", "playbook_dir"}
+        self.anchors = frozenset(anchors) | MAGIC_DIRECTORIES
         self.references: list[Reference] = []
         #: What a module, an include or a role names, which needs no second reference.
         self._named: set[str] = set()

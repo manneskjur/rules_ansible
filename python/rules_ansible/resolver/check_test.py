@@ -82,6 +82,36 @@ class CheckTest(unittest.TestCase):
         (problem,) = self.check({main: files[main]}, dynamic={f"{main}::{{{{ x }}}}": [plain]})
         self.assertIn("reads b/x.yml as tasks, but nothing checks what that refers to", problem)
 
+    def test_paths_joined_to_ansibles_own_directories(self):
+        main = "roles/a/tasks/main.yml"
+        tasks = (
+            "- command: {argv: [python3, -P, '{{ V }}/src/x.py']}",
+            "- shell: python3 -P {{ V }}/src/x.py --all | cat",
+            "- command: python3 {{ V ~ '/src/x.py' }}",
+            "- raw: python3 '{{ V }}/src/x.py'",
+        )
+        places = {"playbook_dir": "plays", "inventory_dir": "hosts", "role_path": "roles/a"}
+        for variable, directory in places.items():
+            path = f"{directory}/src/x.py"
+            library = Edge("//x", frozenset({path}), checked=False)
+            anchors = {} if variable == "role_path" else {variable: directory}
+            for task in tasks:
+                with self.subTest(variable, task=task):
+                    files = {main: task.replace("V", variable)}
+                    (problem,) = self.check(files, anchors=anchors)
+                    self.assertIn(f"names {{{{ {variable} }}}}/src/x.py, which neither", problem)
+                    if anchors:
+                        (problem,) = self.check(files)
+                        self.assertIn(f"Nothing says where {variable} is", problem)
+                    self.assertEqual(self.check(files, {main: [library]}, anchors=anchors), [])
+                    (problem,) = self.check(files | {path: ""}, anchors=anchors, covered={main})
+                    self.assertIn(f"reads {path}, which is not in its `edges`", problem)
+
+    def test_words_of_a_command_are_not_guessed_at(self):
+        for command in ("python3 -m tools.report", "sh files/x.sh", "cat a.txt > /etc/b"):
+            files = {"roles/a/tasks/main.yml": f"- shell: {command}"}
+            self.assertEqual(self.check(files), [])
+
     def test_a_declaration_leaves_the_rest_checked(self):
         task = "- copy: {src: '{{ item }}', dest: /x}\n  loop: "
         files = {

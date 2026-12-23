@@ -24,6 +24,7 @@ from rules_ansible.resolver.paths import (
     can_name,
     find,
     join,
+    split_anchor,
 )
 from rules_ansible.resolver.references import Reference
 
@@ -464,7 +465,10 @@ class Checker:
             )
             return
         hint = ""
-        if self.place.base is None and ANCHOR not in name:
+        anchor, _ = split_anchor(name)
+        if anchor and self.place.anchor(anchor) is None:
+            hint = f". Nothing says where {anchor} is; give `anchors` its directory"
+        elif self.place.base is None and not anchor:
             hint = ". A file beside the playbook is only found if `anchors` has the `playbook_dir`"
         self.problem(
             reference.where,

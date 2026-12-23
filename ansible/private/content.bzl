@@ -805,9 +805,12 @@ def ansible_inventory(
       runtime_paths: references that only ever name files that aren't sources.
       executables: inventory scripts among `srcs`, to stage with mode 0755.
       data: files that the inventory needs, though nothing refers to them.
-      anchors: variable -> the workspace directory it holds.
+      anchors: variable -> the workspace directory it holds. `inventory_dir` is known if all of `srcs` are in one directory.
       **kwargs: `tags`, `testonly` and `visibility` of every target.
     """
+    directories = _unique([source.rpartition("/")[0] for source in srcs])
+    if len(directories) == 1:
+        anchors = {"inventory_dir": join(native.package_name(), directories[0])} | anchors
     ansible_content(
         name = name,
         srcs = srcs + vars,
