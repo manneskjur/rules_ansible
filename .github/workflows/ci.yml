@@ -91,7 +91,7 @@ jobs:
         working-directory: e2e/own_lock
 
   windows:
-    name: skipped on Windows
+    name: Windows
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -102,7 +102,7 @@ jobs:
         shell: bash
 
       - name: Check the dependency graph
-        run: bazel build //roles/... //inventory //shared
+        run: bazel build //roles/... //inventory/... //shared/...
         shell: bash
         working-directory: e2e/graph
 
