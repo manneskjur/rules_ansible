@@ -40,11 +40,20 @@ def _standard_library_bytecode_impl(ctx):
     toolchain = ctx.toolchains[_PYTHON_TOOLCHAIN]
     runtime = getattr(toolchain, "py3_runtime", None) if toolchain else None
     files = runtime.files.to_list() if runtime and runtime.files else []
-    return [DefaultInfo(files = depset([file for file in files if file.extension == "pyc"]))]
+    bytecode = [file for file in files if file.extension == "pyc"]
+
+    # Only the toolchains of rules_py have this field. For any other
+    # interpreter, compiling the library in each run is all there is.
+    if not bytecode and hasattr(toolchain, "interpreter_symlinks"):
+        fail(("rules_py made no bytecode of the standard library for %s, so every run of Ansible would compile it again. " +
+              "It needs an interpreter of the same version for the platform that runs build actions. " +
+              "Register the interpreters of `python_interpreters` for that platform too") % (
+            runtime.interpreter.short_path if runtime and runtime.interpreter else "its interpreter"
+        ))
+    return [DefaultInfo(files = depset(bytecode))]
 
 # rules_py compiles it only if a flag is set, which would build everything that
 # depends on the flag's configuration a second time. This takes the files alone.
-# An interpreter that rules_py didn't fetch has none.
 standard_library_bytecode = rule(
     implementation = _standard_library_bytecode_impl,
     cfg = _controller_bytecode,

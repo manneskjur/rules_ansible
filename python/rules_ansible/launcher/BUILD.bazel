@@ -2,6 +2,7 @@ load("@rules_ansible_settings//:settings.bzl", "PYTHON_VERSION")
 load("@rules_py//py:defs.bzl", "py_binary", "py_library", "py_test")
 load("//ansible/private:controller.bzl", "standard_library_bytecode")  # buildifier: disable=bzl-visibility
 load("//ansible/private:run.bzl", "NOT_WINDOWS")  # buildifier: disable=bzl-visibility
+load(":bytecode_test.bzl", "bytecode_tests")
 
 # Stages trees and starts Ansible programs. It has no Ansible of its own: add
 # //ansible:current or //ansible:current_lint.
@@ -74,3 +75,5 @@ py_test(
     target_compatible_with = NOT_WINDOWS,
     deps = [":launcher"],
 )
+
+bytecode_tests(name = "bytecode")
