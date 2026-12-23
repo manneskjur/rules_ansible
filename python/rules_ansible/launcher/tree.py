@@ -24,8 +24,12 @@ class Tree:
     executables: set[str] = field(default_factory=set)
     #: Directories that hold an `ansible_collections` directory.
     collections: list[str] = field(default_factory=list)
-    #: Workspace directories that are staged elsewhere.
+    #: Staged directories that go elsewhere in the tree.
     roots: dict[str, str] = field(default_factory=dict)
+    #: The staged directories of other repositories' roles, by name.
+    roles: dict[str, str] = field(default_factory=dict)
+    #: Directories that hold Python packages for the content's plugins.
+    imports: list[str] = field(default_factory=list)
     #: The main repository's directory in the runfiles.
     workspace: str = "_main"
 
@@ -43,6 +47,12 @@ class Tree:
             elif kind == "root":
                 source, _, target = value.partition("\t")
                 tree.roots[source] = target
+            elif kind == "role":
+                name, _, directory = value.partition("\t")
+                if tree.roles.setdefault(name, directory) != directory:
+                    raise TreeError(f"{tree.roles[name]} and {directory} are both a role {name!r}")
+            elif kind == "import":
+                tree.imports.append(value)
             elif kind == "workspace":
                 tree.workspace = value
             else:
@@ -53,7 +63,7 @@ class Tree:
         """Where a file goes, relative to the staged workspace."""
         repository, _, path = runfile.partition("/")
         if repository != self.workspace:
-            return f"external/{runfile}"
+            path = f"external/{runfile}"
         for parent in PurePosixPath(path).parents:  # The nearest directory first.
             source = "" if str(parent) == "." else str(parent)
             if source in self.roots:
@@ -91,6 +101,15 @@ class Tree:
             mode = EXECUTABLE_MODE if runfile in self.executables else FILE_MODE
             kept &= _set_mode(target, mode)
         return kept
+
+    def link_roles(self, stage: Path, directory: Path) -> Path | None:
+        """Make a directory where Ansible finds the roles of other repositories by their names."""
+        if not self.roles:
+            return None
+        directory.mkdir()
+        for name, staged in self.roles.items():
+            (directory / name).symlink_to(stage / staged, target_is_directory=True)
+        return directory
 
 
 def _set_mode(path: Path, mode: int) -> bool:

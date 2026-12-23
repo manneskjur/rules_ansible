@@ -28,6 +28,13 @@ class Listing:
                     break
                 parent = posixpath.dirname(parent)
 
+    def is_directory(self, path: str) -> bool:
+        return path in self._directories
+
+    def directories_below(self, path: str) -> list[str]:
+        """`path` and every directory in it."""
+        return [d for d in self._directories if d == path or d.startswith(f"{path}/")]
+
     def below(self, path: str) -> list[str]:
         """The file at `path`, or every file below it."""
         return [path] if path in self.files else self._directories.get(path, [])
@@ -78,28 +85,165 @@ def split_anchor(name: str) -> tuple[str | None, str]:
     return (match[1], match[2]) if match else (None, name)
 
 
-def searches(reference: Reference, name: str, place: Place) -> Iterator[list[str]]:
-    """Search orders, each a list of paths whose first existing one Ansible takes."""
+@dataclass(frozen=True)
+class Use:
+    """How Ansible reads a file, which decides where it looks for what the file names."""
+
+    #: What it holds: one of `references.CONTENTS`.
+    content: str
+    #: The directory of the task that reads it. A task file is its own; for the rest, None
+    #: means that any task may.
+    task: str | None = None
+    #: That task's action.
+    action: str | None = None
+    #: The directory of the template that was rendered, for what it includes.
+    template: str | None = None
+    #: Whether a lookup rendered the template, not a module.
+    by_lookup: bool = False
+    #: The `collections` in effect.
+    collections: tuple[str, ...] = ()
+
+
+def searches(
+    reference: Reference, name: str, place: Place, listing: Listing, use: Use
+) -> Iterator[list[str]]:
+    """Search orders, each a list of paths whose first existing one Ansible takes.
+
+    There are several if the file is read in ways that this check can't tell apart.
+    """
     anchor, rest = split_anchor(name)
     if anchor is not None:
         directory = place.anchor(anchor)
         yield [] if directory is None else [join(directory, rest)]
         return
     here = posixpath.dirname(reference.path)
+    if reference.kind != "jinja" and name.startswith(("/", "~")):
+        return
     if reference.kind in ("tasks", "handlers"):
         yield from _task_searches(reference, name, place)
-        return
-    if reference.kind == "playbook":
+    elif reference.kind == "playbook":
         yield [join(here, name)]
-        return
+    elif reference.kind == "beside_playbook":
+        yield [] if place.base is None else [join(place.base, name)]
+    elif reference.kind == "vars_dir":
+        if place.role is None:
+            yield [join(here, name)]
+        else:
+            start = "" if name.partition("/")[0] == "vars" else "vars"
+            yield [join(place.role, f"{start}/{name}".lstrip("/"))]
+    elif reference.kind == "relative":
+        yield _relative(name, place)
+    else:
+        for task in _task_directories(use, here, place, listing):
+            if reference.kind == "jinja":
+                yield from _jinja_searches(name.lstrip("/"), place, use, task, here)
+                continue
+            # A module's template can also look beside itself, after the playbook.
+            extra = []
+            if use.content == "template" and not use.by_lookup and place.base is not None:
+                extra = [place.base, use.template or here]
+            for folder in _folders(reference, use):
+                yield _needle(reference, folder, name, place, listing, task, extra)
+
+
+def _task_directories(use: Use, here: str, place: Place, listing: Listing) -> list[str | None]:
+    """Where the task that reads a file may be."""
+    if use.content not in ("vars", "template", "meta"):
+        return [here]
+    if use.task is not None:
+        return [use.task]
+    if place.role is None:
+        return [place.base]
+    found: list[str | None] = []
+    for folder in ("tasks", "handlers"):
+        found += listing.directories_below(join(place.role, folder))
+    return found or [None]
+
+
+def _folders(reference: Reference, use: Use) -> list[str]:
+    if reference.folder:
+        return [reference.folder]
+    if use.action is None:
+        return ["files", "templates", "vars"]
+    return [next((f"{word}s" for word in ("template", "var") if word in use.action), "files")]
+
+
+def _needle(
+    reference: Reference,
+    folder: str,
+    name: str,
+    place: Place,
+    listing: Listing,
+    task: str | None,
+    extra: list[str],
+) -> list[str]:
+    """`path_dwim_relative_stack` in ansible-core, which modules and lookups share."""
+    starts = [start for start in (place.role, task) if start is not None]
+    starts = list(dict.fromkeys(starts)) + extra
+    inside = [] if name.partition("/")[0] == folder else [folder]
     paths = []
-    for directory in (place.role, here, place.base):
-        if directory is None:
-            continue
-        if name.partition("/")[0] != reference.folder:
-            paths.append(join(directory, f"{reference.folder}/{name}"))
-        paths.append(join(directory, name))
-    yield paths
+    for start in starts:
+        parent = posixpath.dirname(start)
+        is_role = (reference.lookup and place.role is not None) or _is_role(start, listing)
+        if is_role and posixpath.basename(parent) == "tasks":
+            paths += [join(posixpath.dirname(parent), f"{folder}/{name}"), join(parent, name)]
+        paths += [join(start, f"{directory}/{name}") for directory in inside]
+        paths.append(join(start, name))
+    if place.base is not None:
+        paths += [join(place.base, f"{directory}/{name}") for directory in inside]
+        paths.append(join(place.base, name))
+    return paths
+
+
+def _is_role(path: str, listing: Listing) -> bool:
+    """What ansible-core takes for a role's directory."""
+
+    def has_main(directory: str) -> bool:
+        return any(
+            join(directory, f"main{extension}") in listing.files
+            for extension in ("", ".yml", ".yaml")
+        )
+
+    return (posixpath.basename(path) == "tasks" and has_main(path)) or any(
+        has_main(join(directory, section))
+        for directory in (path, posixpath.dirname(path))
+        for section in ("tasks", "meta")
+    )
+
+
+def _jinja_searches(
+    name: str, place: Place, use: Use, task: str | None, here: str
+) -> Iterator[list[str]]:
+    """Where a template looks for one that it includes."""
+    if ".." in name.split("/"):
+        return  # Jinja refuses these.
+    beside = use.template or here
+    starts = [start for start in (place.role, task, place.base) if start is not None]
+    if use.template is None or not use.by_lookup:
+        module = [*starts, beside]
+        yield [
+            path
+            for start in module
+            for path in (join(start, f"templates/{name}"), join(start, name))
+        ]
+    if use.template is None or use.by_lookup:
+        yield [
+            join(beside, name),
+            *(p for start in starts for p in (join(start, f"templates/{name}"), join(start, name))),
+        ]
+
+
+def _relative(name: str, place: Place) -> list[str]:
+    """`path_dwim_relative` in ansible-core, for `files`."""
+    if place.role is None:
+        starts = []
+    else:
+        starts = [f"{place.role}/files", f"{place.role}/tasks", place.role]
+        if name.endswith("files"):
+            starts.pop(1)
+    if place.base is not None:
+        starts += [join(place.base, "files"), place.base]
+    return [join(start, name) for start in starts]
 
 
 def _task_searches(reference: Reference, name: str, place: Place) -> Iterator[list[str]]:
@@ -156,12 +300,15 @@ def _chain(directory: str) -> list[str]:
     return ["/".join(parts[index:]) for index in reversed(range(len(parts)))]
 
 
-def find(reference: Reference, name: str, place: Place, listing: Listing) -> set[str]:
+def find(
+    reference: Reference, name: str, place: Place, listing: Listing, use: Use | None = None
+) -> set[str]:
     """The files that `name` stands for."""
+    use = use or Use("tasks")
     if reference.kind == "glob":
-        name = glob_pattern(name)
+        return _glob(reference, name, place, listing, use)
     found: set[str] = set()
-    for order in searches(reference, name, place):
+    for order in searches(reference, name, place, listing, use):
         for path in order:
             if WILD in path:
                 # Which one is found depends on the run, so every place counts.
@@ -172,17 +319,49 @@ def find(reference: Reference, name: str, place: Place, listing: Listing) -> set
     return found
 
 
-def names_file(name: str, path: str, place: Place) -> bool:
-    """Whether `path`, a file of another target, is what `name` stands for.
-
-    A name without a known directory matches wherever Ansible may look for it.
-    """
-    anchor, rest = split_anchor(name)
-    directory = None if anchor is None else place.anchor(anchor)
-    if directory is None:
-        prefix = "(.*/)?"
-        rest = re.sub(r"^(\.\./)+", "", posixpath.normpath(rest))
+def _glob(reference: Reference, name: str, place: Place, listing: Listing, use: Use) -> set[str]:
+    """What `fileglob` lists: files of one directory, the first that is there or has any."""
+    directory, _, base = name.rpartition("/")
+    pattern = glob_pattern(base)
+    orders: list[list[str]]
+    if split_anchor(name)[0] is not None or WILD in directory:
+        orders = [
+            [posixpath.dirname(path) for path in order]
+            for order in searches(reference, name, place, listing, use)
+        ]
+    elif directory:
+        orders = [
+            next(([path] for path in order if listing.is_directory(path)), [])
+            for order in searches(reference, directory, place, listing, use)
+        ]
     else:
-        prefix = ""
-        rest = join(directory, rest)
-    return re.fullmatch(f"{prefix}{_regex(rest)}(/.*)?", path, re.DOTALL) is not None
+        orders = []
+        here = posixpath.dirname(reference.path)
+        for task in _task_directories(use, here, place, listing):
+            starts = [start for start in (place.role, task) if start is not None]
+            if place.base is not None:
+                starts.append(place.base)
+                if use.content == "template" and not use.by_lookup:
+                    starts.append(use.template or here)
+            orders.append([path for start in starts for path in (join(start, "files"), start)])
+    found: set[str] = set()
+    for order in orders:
+        for start in order:
+            path = join(start, pattern)
+            matches = listing.matching(path) if WILD in path else listing.below(path)
+            matches = [one for one in matches if not posixpath.basename(one).startswith(".")]
+            found.update(matches)
+            if matches and WILD not in start:
+                break
+    return found
+
+
+def can_name(
+    reference: Reference, name: str, path: str, place: Place, listing: Listing, use: Use
+) -> bool:
+    """Whether a run could take `path` for a name with unknown parts."""
+    return any(
+        re.fullmatch(f"{_regex(candidate)}(/.*)?", path, re.DOTALL)
+        for order in searches(reference, name, place, listing, use)
+        for candidate in order
+    )

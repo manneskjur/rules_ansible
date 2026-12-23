@@ -41,8 +41,9 @@ jobs:
         run: bazel test //...
         working-directory: e2e/toolchain
 
+      # It has the oldest ansible-core that the checks are made for.
       - name: Test a controller from the consumer's lock
-        run: bazel test //...
+        run: bazel test //... ${{ runner.os == 'Linux' && '@rules_ansible//python/rules_ansible/resolver:search_test' || '' }}
         working-directory: e2e/own_lock
 
       - name: Test the dependency graph

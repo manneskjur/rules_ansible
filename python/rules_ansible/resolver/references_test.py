@@ -1,9 +1,10 @@
+import json
 import textwrap
 import unittest
 
 from rules_ansible.resolver.documents import ContentError
 from rules_ansible.resolver.expressions import ANCHOR, WILD
-from rules_ansible.resolver.references import Extractor
+from rules_ansible.resolver.references import Extractor, Reference
 
 
 def show(name: str) -> str:
@@ -19,10 +20,13 @@ class ReferencesTest(unittest.TestCase):
 
     def names(self, text: str, kind: str = "tasks", anchors=()):
         """(kind, names) of each reference; None where the run decides."""
-        return [
-            (r.kind, None if r.names is None else [show(n) for n in r.names])
-            for r in extract(kind, text, anchors)
-        ]
+        found = []
+        for reference in extract(kind, text, anchors):
+            if reference.kind != "module":
+                found.append(reference)
+            elif reference.choices:
+                found += reference.choices[0][1]
+        return [(r.kind, None if r.names is None else [show(n) for n in r.names]) for r in found]
 
     def include(self, value: str, extra: str = ""):
         found = self.names(f"- include_tasks: {value}\n{textwrap.indent(extra, '  ')}")
@@ -184,10 +188,22 @@ class ReferencesTest(unittest.TestCase):
             "copy: src=a dest=/b": ["a"],
             "copy: {content: x, dest: /b}": [],
             "copy: {src: a, dest: /b, remote_src: true}": [],
-            "copy: {src: /etc/hosts, dest: /b}": [],
+            "copy: {src: /etc/hosts, dest: /b}": ["/etc/hosts"],
+            "copy:\n  args: {src: a, dest: /b}": ["a"],
+            "action: {module: copy, src: a, dest: /b}": ["a"],
+            "action: copy\n  args: {src: a, dest: /b}": ["a"],
+            "local_action: copy src=a dest=/b": ["a"],
             "assemble: {src: /parts, dest: /b}": [],
             "script: run.sh --flag {{ x }}": ["run.sh"],
-            "unarchive: {src: 'https://example.com/a.tgz', dest: /b}": [],
+            "unarchive: {src: a, dest: /b, copy: false}": [],
+            "kubernetes.core.k8s: {src: 'https://example.com/a.yml', template: {path: b.j2}}": [
+                "b.j2"
+            ],
+            "ansible.posix.synchronize: {src: a, dest: 'rsync://b/c'}": ["a"],
+            "ansible.posix.synchronize: {src: a, dest: /b, mode: pull}": [],
+            "uri: {url: x, body_format: form-multipart, body: {f: {filename: a}, g: {content: b, filename: c}}}": [
+                "a"
+            ],
             "script: \"{{ (playbook_dir + '/x.py') | quote }} {{ y | quote }}\"": [
                 "|playbook_dir|/x.py"
             ],
@@ -198,7 +214,10 @@ class ReferencesTest(unittest.TestCase):
         for task, expected in cases.items():
             with self.subTest(task):
                 files = [
-                    n for kind, names in self.names(f"- {task}") if kind == "file" for n in names
+                    n
+                    for kind, names in self.names(f"- {task}")
+                    if kind in ("file", "relative")
+                    for n in names
                 ]
                 self.assertEqual(files, expected)
 
@@ -216,7 +235,11 @@ class ReferencesTest(unittest.TestCase):
         play = "- hosts: all\n  roles: [a, {role: b, tags: x}]\n"
         self.assertEqual(self.names(play, "playbook"), [("role", ["a"]), ("role", ["b"])])
         meta = "dependencies: [a, {role: b}, {src: 'git+https://example.com/x'}]"
-        self.assertEqual(self.names(meta, "meta"), [("role", ["a"]), ("role", ["b"])])
+        roles = [("role", ["a"]), ("role", ["b"]), ("role", ["x"])]
+        self.assertEqual(self.names(meta, "meta"), roles)
+        # Ansible ignores it here.
+        play = "- hosts: all\n  roles: [{role: b, tasks_from: x}]\n"
+        self.assertEqual(extract("playbook", play)[0].sections, ())
 
     def test_playbooks(self):
         text = """
@@ -248,9 +271,9 @@ class ReferencesTest(unittest.TestCase):
             sorted(self.names(text, "template")),
             [
                 ("collection", ["ansible.utils"]),
-                ("file", ["a.j2", "b.j2"]),
-                ("file", ["base.j2"]),
                 ("file", ["x", "y"]),
+                ("jinja", ["a.j2", "b.j2"]),
+                ("jinja", ["base.j2"]),
             ],
         )
         text = "#jinja2: variable_start_string: '[%', variable_end_string: '%]'\n[% lookup('file', 'a') %] {{ x"
@@ -265,6 +288,76 @@ class ReferencesTest(unittest.TestCase):
         self.assertEqual(
             {names[0] for _, names in self.names(text)}, {"ansible.posix", "community.general"}
         )
+
+    def test_a_collection_may_be_implied(self):
+        cases = {
+            "- debug: {msg: \"{{ x | json_query('y') }}\"}": "community.general",
+            "- debug: {msg: \"{{ lookup('dig', 'x') }}\"}": "community.general",
+            "- debug: {msg: '{{ item }}'}\n  with_community.general.filetree: a": "community.general",
+            "- {debug: {msg: x}, collections: [a.b]}": "a.b",
+        }
+        for text, collection in cases.items():
+            with self.subTest(text):
+                self.assertIn(("collection", [collection]), self.names(text))
+
+    def test_lookups(self):
+        cases = {
+            "ini', 'k section=s file=a.ini": ("file", ["a.ini"]),
+            "ini', 'k', file='a.ini": ("file", ["a.ini"]),
+            "csvfile', 'k file=a.csv delimiter=,": ("file", ["a.csv"]),
+            "csvfile', 'k": ("file", ["ansible.csv"]),
+            "password', 'a length=8": ("beside_playbook", ["a"]),
+            "file', '/etc/passwd": ("file", ["/etc/passwd"]),
+            "a.b.c', 'x": ("lookup", None),
+        }
+        for call, expected in cases.items():
+            with self.subTest(call):
+                self.assertIn(expected, self.names(f"x: \"{{{{ lookup('{call}') }}}}\"", "vars"))
+        self.assertEqual(self.names("x: \"{{ lookup(y, 'a') }}\"", "vars"), [("lookup", None)])
+        self.assertEqual(self.names("x: \"{{ lookup('password', '/dev/null') }}\"", "vars"), [])
+        self.assertEqual(self.names("x: \"{{ lookup('env', 'HOME') }}\"", "vars"), [])
+
+    def test_delimiters_of_its_own_make_a_template_unreadable(self):
+        text = "- template: {src: a.j2, dest: /x, variable_start_string: '[['}"
+        self.assertEqual(self.names(text), [("file", None), ("file", ["a.j2"])])
+
+    def test_defaults_of_a_module_can_name_files(self):
+        text = "- debug: {msg: x}\n  module_defaults: {copy: {src: a}, group/aws: {src: b}}"
+        self.assertEqual(self.names(text), [("file", ["a"])])
+
+    def test_content_that_ansible_refuses(self):
+        for kind, text in {
+            "playbook": "hosts: all",
+            "meta": "[a]",
+            "tasks": "a: b",
+        }.items():
+            with self.subTest(kind), self.assertRaisesRegex(ContentError, "expected a"):
+                extract(kind, text)
+
+    def test_arguments_that_only_the_run_knows(self):
+        for text, reference in {
+            "- copy: '{{ options }}'": "{{ options }}",
+            "- copy: {dest: /x}\n  args: '{{ options }}'": "{{ options }}",
+            "- debug: {msg: \"{% set find = lookup %}{{ find('file', 'x') }}\"}": "lookup",
+        }.items():
+            with self.subTest(text):
+                (found,) = [r for r in extract("tasks", text) if r.kind != "module"] or [
+                    r for m in extract("tasks", text) for r in m.choices[0][1]
+                ]
+                self.assertEqual((found.names, found.text), (None, reference))
+        text = "- action: {module: script, _raw_params: x.sh one}"
+        self.assertEqual(self.names(text), [("file", ["x.sh"])])
+
+    def test_references_survive_json(self):
+        text = """
+            - include_role: {name: a, tasks_from: b}
+              collections: [c.d]
+            - template: {src: a.j2, dest: /x}
+            - import_tasks: '{{ x }}'
+        """
+        for reference in extract("tasks", text):
+            data = json.loads(json.dumps(reference.to_json()))
+            self.assertEqual(Reference.from_json(data), reference)
 
     def test_encrypted_and_unsafe_values_say_nothing(self):
         text = """

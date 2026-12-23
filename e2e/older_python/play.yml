@@ -1,0 +1,7 @@
+- name: Import a library built for the controller
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Check the version
+      ansible.builtin.assert:
+        that: "'' | is_built_for_this_python"

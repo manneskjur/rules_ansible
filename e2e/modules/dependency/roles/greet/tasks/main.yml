@@ -1,0 +1,14 @@
+- name: Run the role beside this one
+  ansible.builtin.include_role:
+    name: common
+
+- name: Render the greeting
+  ansible.builtin.set_fact:
+    greeting: "{{ lookup('ansible.builtin.template', 'greeting.j2') | trim }}"
+    paths: "{{ {'a': 1} | ansible.utils.to_paths }}"
+
+- name: Render the caller's footer
+  ansible.builtin.template:
+    src: "{{ greet_footer }}"
+    dest: "{{ greet_directory }}/footer"
+    mode: "0600"

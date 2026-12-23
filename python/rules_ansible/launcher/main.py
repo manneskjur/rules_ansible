@@ -35,6 +35,9 @@ def main() -> None:
         return Path(found)
 
     tree = Tree.load(find(options.tree))
+    # After the toolchain's own packages, so that these can't replace them.
+    imports = [str(runfiles.Rlocation(path)) for path in tree.imports]
+    sys.path += [path for path in imports if path not in sys.path and os.path.isdir(path)]
     collections = [find(path) for path in tree.collections]
     if options.mode == "test":
         _test(options, tree, find, collections, arguments)
@@ -64,6 +67,7 @@ def _run(options, find, collections: list[Path], arguments: list[str]) -> None:
 def _test(options, tree: Tree, find, collections: list[Path], arguments: list[str]) -> None:
     if "ANSIBLE_CONFIG" in os.environ:
         sys.exit("Name the `ansible.cfg` in `config`, not as ANSIBLE_CONFIG in `env`")
+    programs.require_supported_version()
     scratch = Path(tempfile.mkdtemp(prefix="ansible-", dir=os.environ.get("TEST_TMPDIR")))
     stage = scratch / "workspace"
     if not tree.stage(find, stage):
@@ -78,6 +82,8 @@ def _test(options, tree: Tree, find, collections: list[Path], arguments: list[st
     print(f"rules_ansible: modules run under {reason}", file=sys.stderr)
     os.environ.update(programs.private_environment(scratch, os.environ, config))
     os.environ.update(programs.collections_environment(collections, scratch / "collections"))
+    if roles := tree.link_roles(stage, scratch / "roles"):
+        os.environ["ANSIBLE_ROLES_PATH"] = programs.roles_path(os.environ, config, roles)
     if interpreter:
         os.environ["ANSIBLE_PYTHON_INTERPRETER"] = interpreter
     if config:

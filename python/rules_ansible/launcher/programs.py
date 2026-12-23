@@ -29,6 +29,10 @@ PROGRAMS = {
     "ansible-vault": "ansible.cli.vault:main",
 }
 
+#: The releases of ansible-core that content is checked for. How it searches for
+#: files can change with each.
+SUPPORTED = ("2.21", "2.22")
+
 _INTERPRETER = "ANSIBLE_PYTHON_INTERPRETER"
 
 #: A place on the host in a setting's default, such as `/usr/share/ansible/roles`.
@@ -75,6 +79,32 @@ def _definitions() -> dict[str, Any]:
     path = Path(spec.submodule_search_locations[0]) / "config" / "base.yml"
     loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
     return yaml.load(path.read_bytes(), Loader=loader)
+
+
+def require_supported_version() -> None:
+    from ansible.release import __version__ as version
+
+    if ".".join(version.split(".")[:2]) not in SUPPORTED:
+        sys.exit(
+            f"The Ansible toolchain has ansible-core {version}. This version of rules_ansible"
+            f" checks content for {' and '.join(SUPPORTED)}"
+        )
+
+
+def roles_path(environ: Mapping[str, str], config: Path | None, last: Path) -> str:
+    """The configured search path for roles, with `last` at its end."""
+    value = environ.get("ANSIBLE_ROLES_PATH")
+    if value is None:
+        listed = (configured(config, "defaults", "roles_path") or "").strip("'\"")
+        # A file's paths are relative to it; those of the environment are not.
+        value = os.pathsep.join(
+            path
+            if config is None or path.startswith(("/", "~", "$", "{{"))
+            else f"{config.parent}/{path}"
+            for path in listed.split(os.pathsep)
+            if path
+        )
+    return os.pathsep.join(filter(None, [value, str(last)]))
 
 
 def collections_environment(directories: Sequence[Path], empty: Path) -> dict[str, str]:

@@ -120,11 +120,21 @@ ansible_test(
 
 ### Edges are checked
 
-Each build compares `edges` with the content, in the order that ansible-core searches for files. It fails, with the file and line, on a file that is read but not listed, a listed label that nothing refers to, and an include that names no file.
+Each build compares `edges` with the content, and fails, with the file and line, on:
+
+- a file that is read but not listed, and an include that names no file
+- a listed label that nothing refers to
+- a role that isn't where Ansible searches: the playbook's `roles`, `roles_path`, and beside the role that runs it
+- a module whose collection isn't listed, or that nothing says which files it reads
+- a path on the controller's own disk, such as `/etc/hosts` or `~/.ssh/id_ed25519`
+
+Files are found in ansible-core's order. Tests compare the two for task files, `copy`, `include_vars`, `lookup`, `fileglob`, `first_found` and template includes. They run against ansible-core 2.21 and 2.22, and `ansible_test` refuses any other release.
 
 It works out literal names, every branch of a conditional between literals, lookups in a literal dictionary, loops over literal lists, `fileglob`, `first_found`, and names with a literal prefix or suffix such as `os-{{ ansible_system }}.yml`. It uses the `vars` of tasks and blocks, but not those of roles, plays or inventories, because something else can override them.
 
-Declare what it can't work out. The error message gives the text to copy:
+Modules and lookups that read no file of the controller need nothing. Those of ansible-core and the common collections are known. For another collection, the check reads its list of plugins: a module with an action plugin of its own can read any file, so it needs a declaration.
+
+Anything else is an error until you declare it. The error message gives the text to copy:
 
 ```starlark
     # The files a reference may name.
@@ -149,13 +159,25 @@ ansible_playbook(
 )
 ```
 
+If roles are neither beside the playbook nor beside the role that runs them, give `roles_path` the same directories as `ansible.cfg` does, relative to the repository's root.
+
 If a variable holds a directory of the repository, name it in `anchors`, as in `anchors = {"repo_root": ""}`. The build then follows `{{ repo_root }}/files/x`. A path joined to an anchor, `role_path` or `playbook_dir` counts wherever it appears, command lines and templates included. A directory counts as every file in it. The anchor alone doesn't count.
 
-`data` adds what a target needs without referring to it. The check doesn't look for a reason. A `py_library` there brings its dependencies and data, and an `ansible_test` can import it, so a role can name the libraries that its own plugins use.
+`data` adds what a target needs without referring to it. The check doesn't look for a reason. `deps` of a role or an `ansible_config` are the Python libraries that its plugins import. They are built for the controller's Python, whatever the project's own version is.
 
 Encrypted files are staged as they are. Nothing here decrypts them or needs a password.
 
-**Known limit:** a role's check sees the role's own files and those in its edges. If you add a file elsewhere that Ansible would find first, the check can't tell.
+A role can come from another Bazel module, as `@other//roles/web`. It is checked like your own, its messages start with `external/other+/`, and an `ansible_test` finds it by its name. A reference of its own that you supply is `@other//roles/web:tasks/main.yml::{{ template }}`.
+
+### What the check can't tell
+
+- A role's check sees the role's own files and those in its edges. If you add a file elsewhere that Ansible would find first, only a run shows it. The same goes for a role that shadows another.
+- Ansible also searches the roles that led to a role, through its dependencies. The check doesn't, so such a file is reported as missing.
+- A relative path in a command line, or in a module that runs on the target, isn't seen, even with `delegate_to: localhost`. Join it to `role_path`, `playbook_dir` or an anchor.
+- A filter or test plugin that opens files.
+- Whether a handler that `notify` names exists. Handlers belong to the whole play, so no single file can tell.
+- `ansible_tasks` and `ansible_inventory` don't know which playbook loads them. Give `anchors` a `playbook_dir` if they read files beside it.
+- A plain file in `data`, `supplies` or an `ansible_test`'s `srcs`. If it refers to other files, name its own target, such as `:web.templates/web.conf.j2`.
 
 ## Lock collections
 
@@ -181,7 +203,7 @@ If other modules depend on yours, give `ansible.collections` a `name` of its own
 
 ## Choose the controller
 
-The check of `edges` always uses its own Python 3.13 with PyYAML and Jinja. For everything else, by default you get ansible-core 2.22.1 and ansible-lint 26.11.1, on Python 3.13, whatever your project's own version is. To use your own lock file, register a toolchain, and name the Python that its packages are for:
+The controller can be ansible-core 2.21 or 2.22. The check of `edges` always uses its own Python 3.13 with PyYAML and Jinja. For everything else, by default you get ansible-core 2.22.1 and ansible-lint 26.11.1, on Python 3.13, whatever your project's own version is. To use your own lock file, register a toolchain, and name the Python that its packages are for:
 
 ```starlark
 # BUILD.bazel
@@ -212,7 +234,7 @@ The packages can be any targets with rules_python's `PyInfo`. Packages from aspe
 ```shell
 bazel test //...
 (cd e2e/toolchain && bazel test //...)
-(cd e2e/own_lock && bazel test //...)
+(cd e2e/own_lock && bazel test //... @rules_ansible//python/rules_ansible/resolver:search_test)
 (cd e2e/graph && bazel test //...)
 (cd e2e/older_python && bazel test //...)
 (cd e2e/modules && bazel test //...)
@@ -226,7 +248,11 @@ To update the bundled packages, edit `requirements/requirements.in` and run:
 ```shell
 cd requirements
 uv pip compile --universal --python-version 3.13 --generate-hashes --no-annotate --no-strip-markers --upgrade requirements.in -o lock.txt
+cd ..
+bazel run //python/rules_ansible/resolver:update_routing
 ```
+
+Another release of ansible-core also needs `SUPPORTED` in [programs.py](python/rules_ansible/launcher/programs.py), once `search_test` passes with it. `e2e/own_lock` runs that test with the oldest.
 
 Pushing a tag such as `v0.1.0` tests it and publishes the archive, with the version written into its `MODULE.bazel`. `.bcr/` has the templates for the Bazel Central Registry.
 

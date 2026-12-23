@@ -1,4 +1,4 @@
-"""A role's filter that imports a library from the role's `data`."""
+"""A role's filter that imports a library from the role's `deps`."""
 
 from pathlib import Path
 

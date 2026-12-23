@@ -1,6 +1,7 @@
 """Fetches the collections of a lock file."""
 
 load("//ansible:providers.bzl", "AnsibleCollectionInfo", "AnsibleInfo")
+load(":resolver.bzl", "RESOLVER", "index_collection", "join")
 
 LOCK_VERSION = 1
 
@@ -8,12 +9,17 @@ _DEFAULT_HUB = "ansible_collections"
 
 def _fetched_collection_impl(ctx):
     files = depset(ctx.files.srcs, transitive = [d[AnsibleInfo].collections for d in ctx.attr.deps])
+    names, indexes = [], []
+    if ctx.attr.collection:
+        directory = join(ctx.label.workspace_root, "ansible_collections", ctx.attr.collection.replace(".", "/"))
+        names.append(ctx.attr.collection)
+        indexes.append(index_collection(ctx, ctx.attr.collection, directory, ctx.files.srcs))
     return [
         AnsibleInfo(collections = files),
-        AnsibleCollectionInfo(names = depset(
-            [ctx.attr.collection] if ctx.attr.collection else [],
-            transitive = [d[AnsibleCollectionInfo].names for d in ctx.attr.deps],
-        )),
+        AnsibleCollectionInfo(
+            indexes = depset(indexes, transitive = [d[AnsibleCollectionInfo].indexes for d in ctx.attr.deps]),
+            names = depset(names, transitive = [d[AnsibleCollectionInfo].names for d in ctx.attr.deps]),
+        ),
         DefaultInfo(files = files, runfiles = ctx.runfiles(transitive_files = files)),
     ]
 
@@ -27,7 +33,7 @@ layout, so Ansible reads them where they are and nothing copies them.""",
         "collection": attr.string(),
         "deps": attr.label_list(providers = [AnsibleInfo, AnsibleCollectionInfo]),
         "srcs": attr.label_list(allow_files = True),
-    },
+    } | RESOLVER,
     provides = [AnsibleInfo, AnsibleCollectionInfo],
 )
 

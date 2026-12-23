@@ -12,9 +12,15 @@ py_library(
         "check.py",
         "documents.py",
         "expressions.py",
+        "extract.py",
+        "index.py",
+        "main.py",
+        "modules.py",
         "paths.py",
         "references.py",
+        "routing.py",
     ],
+    data = ["routing.json"],
     imports = ["../.."],
     visibility = ["//visibility:public"],
     deps = [
@@ -24,10 +30,11 @@ py_library(
 )
 
 py_binary(
-    name = "check",
-    srcs = ["check.py"],
+    name = "actions",
+    srcs = ["main.py"],
     config_settings = HERMETIC_PYTHON,
     legacy_create_init = 0,
+    main = "main.py",
     python_version = PYTHON_VERSION,
     visibility = ["//visibility:public"],
     deps = [":resolver"],
@@ -44,15 +51,36 @@ py_binary(
     )
     for name in [
         "check_test",
+        "main_test",
         "references_test",
     ]
 ]
 
-# What ansible-core itself finds is the reference.
-py_test(
-    name = "search_test",
-    srcs = ["search_test.py"],
+# What ansible-core itself has and finds is the reference.
+[
+    py_test(
+        name = name,
+        srcs = [name + ".py"],
+        legacy_create_init = 0,
+        python_version = PYTHON_VERSION,
+        shard_count = shards,
+        target_compatible_with = NOT_WINDOWS,
+        deps = [
+            ":resolver",
+            "//ansible:current",
+        ],
+    )
+    for name, shards in {
+        "routing_test": None,
+        "search_test": 8,
+    }.items()
+]
+
+py_binary(
+    name = "update_routing",
+    srcs = ["routing.py"],
     legacy_create_init = 0,
+    main = "routing.py",
     python_version = PYTHON_VERSION,
     target_compatible_with = NOT_WINDOWS,
     deps = [

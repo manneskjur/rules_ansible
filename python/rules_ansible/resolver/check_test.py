@@ -1,6 +1,10 @@
+import tempfile
 import unittest
+from pathlib import Path
 
 from rules_ansible.resolver.check import Checker, Edge, Unit
+from rules_ansible.resolver.extract import dump, extract, read
+from rules_ansible.resolver.index import Index
 
 
 def own(*paths: str) -> list[Edge]:
@@ -10,11 +14,25 @@ def own(*paths: str) -> list[Edge]:
 class CheckTest(unittest.TestCase):
     maxDiff = None
 
-    def check(self, files: dict[str, str], edges=None, role="roles/a", **unit) -> list[str]:
+    def check(
+        self, files: dict[str, str], edges=None, role="roles/a", indexes=(), elsewhere=(), **unit
+    ) -> list[str]:
         unit.setdefault("kinds", {})
         unit.setdefault("covered", set(files))
         specification = Unit(role=role, files=list(files), edges=edges or {}, **unit)
-        return Checker(specification, files.__getitem__).check()
+        extracts = {
+            path: extract(path, text.encode(), list(specification.anchors))
+            for path, text in (files | dict(elsewhere)).items()
+        }
+        # As the actions pass them on.
+        written = Path(self.scratch.name, "references.json")
+        written.write_text(dump(extracts))
+        checker = Checker(specification, read(written), {one.name: one for one in indexes})
+        return checker.check()
+
+    def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(self.scratch.cleanup)
 
     def test_declared_edges_pass(self):
         files = {
@@ -49,10 +67,20 @@ class CheckTest(unittest.TestCase):
         key = "roles/a/tasks/main.yml::{{ x }}"
         for declaration in ("dynamic", "runtime_paths", "caller_supplied"):
             with self.subTest(declaration):
-                (problem,) = self.check(files, **{declaration: {key}})
+                (problem,) = self.check(files, **{declaration: {key: []}})
                 self.assertIn("main.yml:2: what '{{ y }}' names depends on the run", problem)
-        problems = self.check({"roles/a/tasks/main.yml": ""}, dynamic={key})
+        problems = self.check({"roles/a/tasks/main.yml": ""}, dynamic={key: []})
         self.assertIn("remove it from `dynamic`", problems[0])
+
+    def test_what_dynamic_lists_is_checked_as_what_reads_it(self):
+        main = "roles/a/tasks/main.yml"
+        files = {main: "- include_tasks: '{{ x }}'", "roles/a/more/x.yml": "- include_tasks: gone"}
+        dynamic = {f"{main}::{{{{ x }}}}": own("roles/a/more/x.yml")}
+        (problem,) = self.check(files, dynamic=dynamic)
+        self.assertIn("roles/a/more/x.yml:1: 'gone' names gone", problem)
+        plain = Edge("//b:x.yml", frozenset({"b/x.yml"}), checked=False)
+        (problem,) = self.check({main: files[main]}, dynamic={f"{main}::{{{{ x }}}}": [plain]})
+        self.assertIn("reads b/x.yml as tasks, but nothing checks what that refers to", problem)
 
     def test_a_declaration_leaves_the_rest_checked(self):
         task = "- copy: {src: '{{ item }}', dest: /x}\n  loop: "
@@ -75,7 +103,7 @@ class CheckTest(unittest.TestCase):
             "roles/a/tasks/os/a.yml": "",
         }
         key = "roles/a/tasks/main.yml::os/{{ os }}.yml"
-        self.assertEqual(self.check(files, dynamic={key}), [])
+        self.assertEqual(self.check(files, dynamic={key: []}), [])
 
     def test_a_declaration_that_settles_nothing(self):
         files = {
@@ -112,17 +140,23 @@ class CheckTest(unittest.TestCase):
         main = "roles/a/tasks/main.yml"
         cases = {
             "../../b/templates/x.j2": True,
-            "x.j2": True,
-            "{{ playbook_dir }}/roles/b/templates/x.j2": True,
+            # A file is not found just because its name fits.
+            "x.j2": False,
+            "../../../anywhere/roles/b/templates/x.j2": False,
+            "{{ playbook_dir }}/roles/b/templates/x.j2": False,
             "{{ root }}/roles/b/templates/x.j2": True,
             "y.j2": False,
             "{{ root }}/x.j2": False,
         }
-        edge = Edge("//roles/b:x", frozenset({"roles/b/templates/x.j2"}))
+        path = "roles/b/templates/x.j2"
+        edge = Edge("//roles/b:x", frozenset({path}), "roles/b")
         for source, passes in cases.items():
             with self.subTest(source):
                 files = {main: f"- template: {{src: '{source}', dest: /x}}"}
-                problems = self.check(files, {main: [edge]}, anchors={"root": ""})
+                elsewhere = {path: "{{ y }}"}
+                problems = self.check(
+                    files, {main: [edge]}, elsewhere=elsewhere, anchors={"root": ""}
+                )
                 self.assertEqual(problems == [], passes, problems)
 
     def test_only_the_covered_files_are_read(self):
@@ -157,8 +191,154 @@ class CheckTest(unittest.TestCase):
         files = {main: "- ansible.posix.mount: {path: /x}"}
         self.assertIn("uses the collection ansible.posix", self.check(files)[0])
         edge = Edge("@c//:ansible.posix", collections=frozenset({"ansible.posix"}))
-        self.assertEqual(self.check(files, {main: [edge]}), [])
-        self.assertEqual(self.check(files, collection="ansible.posix"), [])
+        index = Index("ansible.posix", modules=frozenset({"mount"}))
+        self.assertEqual(self.check(files, {main: [edge]}, indexes=[index]), [])
+        self.assertEqual(self.check(files, indexes=[index], collection="ansible.posix"), [])
+
+    def test_modules(self):
+        main = "roles/a/tasks/main.yml"
+        index = Index(
+            "n.c",
+            modules=frozenset({"quiet", "acts", "ios_config"}),
+            actions=frozenset({"acts", "ios"}),
+            redirects={"old": "n.c.quiet", "copied": "ansible.windows.win_copy"},
+        )
+        windows = Index("ansible.windows", modules=frozenset({"win_copy"}))
+        edge = Edge("@c//:all", collections=frozenset({"n.c", "ansible.windows"}))
+        cases = {
+            "n.c.quiet: {src: x}": None,
+            "n.c.old: {src: x}": None,
+            "n.c.acts: {src: x}": "has an action plugin",
+            "n.c.ios_config: {src: x}": "has an action plugin",
+            "n.c.gone: {src: x}": "has no such module",
+            "n.c.copied: {src: x}": "it is ansible.windows.win_copy now",
+            "win_copy: {src: x}": "names x, which",
+            "quiet: {src: x}\n  collections: [n.c]": None,
+            "acts: {src: x}\n  collections: [n.c]": "has an action plugin",
+            "acts: {src: x}": "no such module",
+            "helped: {src: x}": None,
+            "copy: {src: x}": "names x, which",
+            "'{{ y }}': {src: x}": "depends on the run",
+            "assembel: {src: x}": "no such module",
+        }
+        for task, message in cases.items():
+            with self.subTest(task):
+                files = {main: f"- {task}", "roles/a/library/helped.py": ""}
+                problems = self.check(files, {main: [edge]}, indexes=[index, windows])
+                problems = [one for one in problems if "nothing refers to" not in one]
+                if message:
+                    self.assertIn(message, problems[0])
+                else:
+                    self.assertEqual(problems, [])
+        files = {main: "- n.c.acts: {src: x}"}
+        self.assertEqual(
+            self.check(files, {main: [edge]}, indexes=[index], runtime_paths={f"{main}::n.c.acts"}),
+            [],
+        )
+
+    def test_a_short_name_can_need_a_collection(self):
+        (problem,) = self.check({"roles/a/tasks/main.yml": "- docker_container: {name: x}"})
+        self.assertIn("uses the collection community.docker, which is not in its `edges`", problem)
+
+    def test_where_roles_are_found(self):
+        def edge(role: str, **more) -> Edge:
+            return Edge(f"//{role}", frozenset(), role, True, **more)
+
+        collected = edge("coll/roles/web", collection="n.c")
+        cases = [
+            ("web", edge("roles/web"), True),
+            ("web", edge("shared/web"), True),
+            ("web", edge("web"), True),
+            ("web", edge("vendor/web"), False),
+            ("../vendor/web", edge("vendor/web"), True),
+            ("../elsewhere/web", edge("vendor/web"), False),
+            ("vendor/web", edge("vendor/web"), True),
+            ("n.c.web", edge("roles/web"), False),
+            ("n.c.web", collected, True),
+            ("web", collected, False),
+            ("web", edge("external/x+/web", role_name="web"), True),
+            ("web", edge("external/x+", role_name="web"), True),
+            ("web", edge("external/x+/web"), False),
+        ]
+        for name, one, passes in cases:
+            with self.subTest(name, role=one.role):
+                files = {"site.yml": f"- hosts: all\n  roles: [{name}]"}
+                problems = self.check(
+                    files,
+                    {"site.yml": [one]},
+                    None,
+                    kinds={"site.yml": "playbook"},
+                    roles_path=("shared",),
+                )
+                self.assertEqual(problems == [], passes, problems)
+
+    def test_a_role_or_playbook_of_a_fetched_collection(self):
+        index = Index("n.c", roles=frozenset({"web"}), playbooks=frozenset({"site"}))
+        edge = Edge("@c//:n.c", collections=frozenset({"n.c"}))
+        cases = {
+            "- {hosts: all, roles: [n.c.web]}": True,
+            "- {hosts: all, roles: [n.c.gone]}": False,
+            "- {hosts: all, roles: [web], collections: [n.c]}": True,
+            "- import_playbook: n.c.site": True,
+            "- import_playbook: n.c.gone": False,
+        }
+        for text, passes in cases.items():
+            with self.subTest(text):
+                problems = self.check(
+                    {"site.yml": text},
+                    {"site.yml": [edge]},
+                    None,
+                    indexes=[index],
+                    kinds={"site.yml": "playbook"},
+                )
+                self.assertEqual(problems == [], passes, problems)
+
+    def test_the_controllers_own_files(self):
+        main = "roles/a/tasks/main.yml"
+        for text, name in {
+            "- copy: {src: /etc/hosts, dest: /x}": "/etc/hosts",
+            "- copy: {src: ~/.ssh/id, dest: /x}": "~/.ssh/id",
+            "- debug: {msg: \"{{ lookup('first_found', ['/etc/a', 'b']) }}\"}": "/etc/a",
+        }.items():
+            with self.subTest(name):
+                files = {main: text, "roles/a/files/b": ""}
+                edges = {main: own("roles/a/files/b")} if "first" in text else {}
+                (problem,) = self.check(files, edges)
+                self.assertIn(f"reads {name} from the controller's own disk", problem)
+                self.assertEqual(self.check(files, edges, runtime_paths={f"{main}::{name}"}), [])
+
+    def test_somebody_has_to_check_a_file_of_another_target(self):
+        main = "roles/a/tasks/main.yml"
+        path = "shared/x.conf"
+        files = {main: "- template: {src: '{{ root }}/shared/x.conf', dest: /x}"}
+        cases = [
+            (Edge("//shared:x", frozenset({path}), checked=False), "plain", "nothing checks"),
+            (Edge("//shared:x", frozenset({path})), "plain", None),
+            (Edge("//shared:x", frozenset({path})), "{% include 'y' %}", "checks it as plain data"),
+            (
+                Edge("//s:x", frozenset({path}), kinds=((path, "template"),)),
+                "{% include 'y' %}",
+                None,
+            ),
+        ]
+        for edge, text, message in cases:
+            with self.subTest(text, message=message):
+                problems = self.check(
+                    files, {main: [edge]}, elsewhere={path: text}, anchors={"root": ""}
+                )
+                self.assertEqual(len(problems), 0 if message is None else 1, problems)
+                self.assertIn(message or "", "".join(problems))
+
+    def test_dynamic_lists_only_what_the_name_can_be(self):
+        main = "roles/a/tasks/main.yml"
+        files = {
+            main: "- include_tasks: os/{{ os }}.yml",
+            "roles/a/tasks/os/a.yml": "",
+            "roles/a/tasks/b.yml": "",
+        }
+        listed = own("roles/a/tasks/os/a.yml", "roles/a/tasks/b.yml")
+        (problem,) = self.check(files, dynamic={f"{main}::os/{{{{ os }}}}.yml": listed})
+        self.assertIn("lists roles/a/tasks/b.yml, which", problem)
 
     def test_a_playbook_searches_its_own_directory(self):
         files = {

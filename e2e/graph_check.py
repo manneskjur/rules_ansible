@@ -27,6 +27,14 @@ with Workspace("graph") as workspace:
     query = "tests(rdeps(//..., //roles/web:tasks/install/posix.yml))"
     assert workspace.query(query) == {WEB}
 
+    # Each file is read once and each target checked once, though tests and
+    # Python libraries have a configuration of their own.
+    for mnemonic in ("AnsibleCheck", "AnsibleReferences"):
+        lines = workspace.aquery(f"mnemonic('{mnemonic}', deps(//...))").splitlines()
+        targets = [line.strip() for line in lines if line.startswith("  Target: ")]
+        assert targets, f"no {mnemonic} in {lines}"
+        assert len(targets) == len(set(targets)), f"{mnemonic} runs more than once: {targets}"
+
     # One leaf task file of a role that two plays use, each through other files.
     reruns("roles/web/tasks/install/posix.yml", "Install", "Install it", WEB)
     reruns("roles/web/tasks/facts.yml", "Set a", "Set one", DB)
@@ -37,7 +45,7 @@ with Workspace("graph") as workspace:
     reruns("templates/motd.j2", "Welcome to", "{# #}Welcome to", RENDER)
     reruns("collection/plugins/filter/twice.py", "text * 2", "2 * text", RENDER)
     reruns("lib/loud.py", "def", "# Loud.\ndef", WEB, DB, RENDER)
-    # Behind one role's `data`.
+    # Behind one role's `deps`.
     reruns("lib/lower.py", "def", "# Lower.\ndef", DB)
 
     refuses(
