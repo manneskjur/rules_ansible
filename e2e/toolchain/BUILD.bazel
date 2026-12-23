@@ -9,6 +9,7 @@ ansible_test(
 ansible_test(
     name = "hermetic_test",
     srcs = [
+        "filter_plugins/bytecode.py",
         "hermetic.yml",
         "hosts.yml",
     ],

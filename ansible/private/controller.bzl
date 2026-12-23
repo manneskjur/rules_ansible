@@ -23,6 +23,34 @@ controller_python = transition(
     outputs = [_RULES_PYTHON_VERSION, _VERSION],
 )
 
+_PRECOMPILE = "@rules_py//py:precompile"
+
+def _controller_bytecode_impl(settings, attr):
+    return _controller_python_impl(settings, attr) | {_PRECOMPILE: "pycache"}
+
+_controller_bytecode = transition(
+    implementation = _controller_bytecode_impl,
+    inputs = [],
+    outputs = [_PRECOMPILE, _RULES_PYTHON_VERSION, _VERSION],
+)
+
+_PYTHON_TOOLCHAIN = "@bazel_tools//tools/python:toolchain_type"
+
+def _standard_library_bytecode_impl(ctx):
+    toolchain = ctx.toolchains[_PYTHON_TOOLCHAIN]
+    runtime = getattr(toolchain, "py3_runtime", None) if toolchain else None
+    files = runtime.files.to_list() if runtime and runtime.files else []
+    return [DefaultInfo(files = depset([file for file in files if file.extension == "pyc"]))]
+
+# rules_py compiles it only if a flag is set, which would build everything that
+# depends on the flag's configuration a second time. This takes the files alone.
+# An interpreter that rules_py didn't fetch has none.
+standard_library_bytecode = rule(
+    implementation = _standard_library_bytecode_impl,
+    cfg = _controller_bytecode,
+    toolchains = [config_common.toolchain_type(_PYTHON_TOOLCHAIN, mandatory = False)],
+)
+
 def refuse_libraries(label, attribute, targets):
     """Fails if a Python library is where nothing makes it importable.
 
