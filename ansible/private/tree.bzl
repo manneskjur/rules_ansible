@@ -4,7 +4,7 @@ load("@rules_py//py:defs.bzl", "PyInfo")
 load("//ansible:providers.bzl", "AnsibleInfo")
 load(":content.bzl", "ansible_infos", "merge_ansible_infos", "require_met", "supply", "supply_targets")
 load(":controller.bzl", "controller_python", "refuse_libraries")
-load(":libraries.bzl", "PYTHON_LIBRARY", "merge_libraries")
+load(":libraries.bzl", "PYTHON_LIBRARY", "merge_libraries", "python_programs")
 load(":resolver.bzl", "RESOLVER")
 
 def _runfile(file, workspace):
@@ -64,7 +64,7 @@ ansible_tree_rule = rule(
         "config": attr.label(allow_single_file = True),
         "deps": attr.label_list(providers = [AnsibleInfo]),
         "executables": attr.label_list(allow_files = True),
-        "python_deps": attr.label_list(cfg = controller_python, providers = PYTHON_LIBRARY),
+        "python_deps": attr.label_list(aspects = [python_programs], cfg = controller_python, providers = PYTHON_LIBRARY),
         "srcs": attr.label_list(allow_files = True),
         "supplies": attr.label_list(),
     } | RESOLVER,

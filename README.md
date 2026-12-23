@@ -184,6 +184,8 @@ This is the only way to make a library importable. In `data`, or in the `srcs` o
 
 A rule of your own can read them from the `python` of a target's `AnsibleInfo`, which [providers.bzl](ansible/providers.bzl) describes with its other fields. That provider is public: fields may be added, and the release notes say if one changes.
 
+A `py_binary` works too. Its sources, imports and data are staged, but not its launcher.
+
 Any rule that provides the `PyInfo` of [rules_py](https://github.com/aspect-build/rules_py) or rules_python works.
 
 ### What the check can't tell

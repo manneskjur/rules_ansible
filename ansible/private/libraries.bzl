@@ -51,11 +51,18 @@ def merge_libraries(libraries):
         RulesPythonInfo(imports = imports, transitive_sources = sources),
     ]
 
+_ProgramInfo = provider(
+    doc = "What a Python program brings to those that import it.",
+    fields = {"files": "list of depset of File: its sources and data and those of its libraries, or None if it isn't known."},
+)
+
 def python_files(targets):
     """The files that Python libraries need when they are imported.
 
     A library's runfiles need not have its own sources: some rules leave those
-    to PyInfo.
+    to PyInfo. Those of a program also have its launcher and virtual
+    environment, which are left out where the attribute has the aspect
+    `python_programs`.
 
     Args:
       targets: targets that `is_library` holds for.
@@ -63,7 +70,38 @@ def python_files(targets):
     Returns:
       A list of depset of File.
     """
-    return [target[DefaultInfo].default_runfiles.files for target in targets] + [
-        python_library(target).transitive_sources
-        for target in targets
-    ]
+    files = []
+    for target in targets:
+        files.append(python_library(target).transitive_sources)
+        is_program = target[DefaultInfo].files_to_run.executable and _ProgramInfo in target
+        if is_program and target[_ProgramInfo].files != None:
+            files.extend(target[_ProgramInfo].files)
+        else:
+            files.append(target[DefaultInfo].default_runfiles.files)
+    return files
+
+def _listed(value):
+    return value if type(value) == "list" else [value] if value else []
+
+def _python_programs_impl(_target, ctx):
+    rule = ctx.rule.attr
+    if not hasattr(rule, "deps") and not hasattr(rule, "venv"):
+        return [_ProgramInfo(files = None)]
+    files = python_files([dep for dep in _listed(getattr(rule, "deps", None)) if is_library(dep)])
+    for target in _listed(getattr(rule, "data", None)):
+        files += [target[DefaultInfo].files, target[DefaultInfo].default_runfiles.files]
+
+    # rules_py's programs have their libraries in a target of their own.
+    for venv in _listed(getattr(rule, "venv", None)):
+        if venv[_ProgramInfo].files == None:
+            return [_ProgramInfo(files = None)]
+        files += venv[_ProgramInfo].files
+    return [_ProgramInfo(files = files)]
+
+python_programs = aspect(
+    implementation = _python_programs_impl,
+    attr_aspects = [
+        "deps",
+        "venv",
+    ],
+)

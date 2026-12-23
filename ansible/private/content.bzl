@@ -6,7 +6,7 @@ form a cycle there. Between targets the graph is Bazel's.
 
 load("//ansible:providers.bzl", "AnsibleCollectionInfo", "AnsibleEntryInfo", "AnsibleInfo")
 load(":controller.bzl", "controller_python", "refuse_libraries")
-load(":libraries.bzl", "PYTHON_LIBRARY", "python_files", "python_library")
+load(":libraries.bzl", "PYTHON_LIBRARY", "python_files", "python_library", "python_programs")
 load(":resolver.bzl", "RESOLVER", "index_collection", "join", "run_resolver", "staged_path")
 
 # What a role loads whichever of its task files runs.
@@ -454,7 +454,7 @@ _content = rule(
         "context": attr.bool(),
         # Those of `reads` that no reference has to name.
         "data": attr.label_list(allow_files = True),
-        "deps": attr.label_list(cfg = controller_python, providers = PYTHON_LIBRARY),
+        "deps": attr.label_list(aspects = [python_programs], cfg = controller_python, providers = PYTHON_LIBRARY),
         "entries": attr.label_list(allow_files = True),
         "executables": attr.label_list(allow_files = True),
         "is_file": attr.bool(),
@@ -953,7 +953,7 @@ ansible_config = rule(
     doc = "An `ansible.cfg` with the plugins it loads and the Python libraries they import.",
     attrs = {
         "data": attr.label_list(doc = "Ansible targets every run needs, such as a collection with a callback.", providers = [AnsibleInfo]),
-        "deps": attr.label_list(cfg = controller_python, doc = "Python libraries the plugins import, built for the controller's Python.", providers = PYTHON_LIBRARY),
+        "deps": attr.label_list(aspects = [python_programs], cfg = controller_python, doc = "Python libraries the plugins import, built for the controller's Python.", providers = PYTHON_LIBRARY),
         "plugins": attr.label_list(allow_files = True, doc = "The files of the plugin directories."),
         "src": attr.label(allow_single_file = True, doc = "The `ansible.cfg`.", mandatory = True),
     },
