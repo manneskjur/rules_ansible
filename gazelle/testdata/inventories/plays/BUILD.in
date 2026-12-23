@@ -1,0 +1,1 @@
+package(default_visibility = ["//other:__pkg__"])

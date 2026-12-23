@@ -1,0 +1,4 @@
+- hosts: localhost
+  roles: [worker]
+  tasks:
+    - command: ["{{ ansible_playbook_python }}", "{{ repo_root }}/src/app/run.py"]

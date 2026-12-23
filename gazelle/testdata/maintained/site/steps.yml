@@ -1,0 +1,2 @@
+- debug: {msg: hi}
+  vars: {hosts: [a]}

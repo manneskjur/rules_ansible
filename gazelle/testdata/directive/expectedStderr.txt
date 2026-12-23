@@ -1,0 +1,1 @@
+gazelle: BUILD.bazel: `# gazelle:ansible_validate_references eror`: expected `error`, `warn` or `none`

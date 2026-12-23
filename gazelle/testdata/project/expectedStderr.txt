@@ -1,0 +1,3 @@
+warning: //tools/many: other packages read tools/many/a.txt, tools/many/b.txt, tools/many/c.txt and 2 more here, but the package doesn't export them. Add `filegroup(name = "files", srcs = glob(["tools/many/*"]), visibility = ["//visibility:public"])` to the BUILD file of //
+warning: lib/banner.j2: //deploy/roles/web reads this file, which refers to others, and no target checks those. Add `ansible_tasks(name = "shared", srcs = ["banner.j2"])` to the BUILD file of //lib
+warning: tools/report.sh: other packages read this file, but its package doesn't export it. Add `exports_files(["tools/report.sh"])` to the BUILD file of //

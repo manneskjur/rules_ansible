@@ -10,9 +10,11 @@ py_library(
     srcs = [
         "__init__.py",
         "check.py",
+        "classify.py",
         "documents.py",
         "expressions.py",
         "extract.py",
+        "generate.py",
         "index.py",
         "main.py",
         "modules.py",
@@ -24,6 +26,7 @@ py_library(
     imports = ["../.."],
     visibility = ["//visibility:public"],
     deps = [
+        "//python/rules_ansible:config",
         "//requirements:jinja2",
         "//requirements:pyyaml",
     ],
@@ -48,6 +51,7 @@ py_binary(
     )
     for name in [
         "check_test",
+        "generate_test",
         "main_test",
         "references_test",
     ]

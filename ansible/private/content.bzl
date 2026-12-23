@@ -789,6 +789,15 @@ def ansible_playbook(
         **kwargs,
     )
 
+def _task_kind(file):
+    """What a file beside task files holds, by its directory. `task_kind` in check.py says the same."""
+    directory = file.partition("/")[0]
+    if directory == "templates":
+        return "template" if file.endswith(".j2") else None
+    if directory == "files" or not file.endswith((".yml", ".yaml")):
+        return None
+    return "vars" if directory == "vars" else "tasks"
+
 def ansible_tasks(
         name,
         srcs,
@@ -809,7 +818,7 @@ def ansible_tasks(
 
     Args:
       name: the target's name.
-      srcs: the task files, and other files beside them that they read.
+      srcs: the task files, and other files beside them that they read. YAML files are task files, except in `vars`, `templates` and `files`.
       edges: file -> labels of what it includes, templates, copies, looks up or runs.
       dynamic: reference -> labels of the files it may name when it runs.
       runtime_paths: references that only ever name files that aren't sources.
@@ -831,7 +840,7 @@ def ansible_tasks(
         dynamic = dynamic,
         edges = edges,
         entries = {name: srcs},
-        kinds = {file: "tasks" for file in srcs if file.endswith((".yml", ".yaml"))},
+        kinds = {file: _task_kind(file) for file in srcs if _task_kind(file)},
         roles_path = roles_path,
         runtime_paths = runtime_paths,
         supplies = supplies,

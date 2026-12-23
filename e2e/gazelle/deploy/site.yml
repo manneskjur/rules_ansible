@@ -1,0 +1,18 @@
+- name: Exercise what the extension writes
+  hosts: all
+  gather_facts: false
+  vars:
+    repo_root: "{{ (playbook_dir ~ '/..') | realpath }}"
+  vars_files:
+    - vars/site.yml
+  roles:
+    - web
+  tasks:
+    - name: Include a file beside the playbook
+      ansible.builtin.include_tasks: tasks/{{ item }}.yml
+      loop: [report, collection]
+    - name: Use a variable of the inventory and a plugin
+      ansible.builtin.assert:
+        that: (site_name | polite) == "hello " ~ inventory_site
+- name: Import the other playbook
+  ansible.builtin.import_playbook: other.yml

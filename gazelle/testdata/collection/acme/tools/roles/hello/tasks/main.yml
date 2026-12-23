@@ -1,0 +1,3 @@
+- acme.tools.greet: {}
+- greet: {}
+- ansible.builtin.include_role: {name: acme.tools.bye}

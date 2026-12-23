@@ -1,0 +1,9 @@
+error: roles/split/tasks: this package takes a part of the role roles/split away from its rule. Remove its BUILD file. For Python files, `# gazelle:python_extension disabled` in a BUILD file above keeps Gazelle from writing it again
+error: roles/web/library/ping.py: imports gone, and no rule is known to have it. Add `# gazelle:resolve py gone <label>` to a BUILD file, or `# gazelle:ignore gone` to the Python file if only the target host has it
+error: roles/web/library/ping.py: twice is in //:one and in //:two. Add `# gazelle:resolve py twice <label>` to a BUILD file with the one to use
+error: roles/web/tasks/main.yml:2: 'instal.yml' names instal.yml, which doesn't exist where Ansible looks for it. If it is no source file, declare 'tasks/main.yml::instal.yml' in `runtime_paths`, or in `caller_supplied` if the caller has it
+error: roles/web/tasks/main.yml:4: runs the role absent, which doesn't exist at roles/absent. If another module has it, add `# gazelle:resolve ansible absent <label>` to a BUILD file, or else declare "tasks/main.yml::absent" in `runtime_paths`
+error: roles/web/tasks/main.yml:5: runs tasks/absent of the role web, which doesn't exist at roles/web/tasks/absent
+warning: //:one: //roles/web can't use this, because its `visibility` leaves that out
+warning: roles/web/tasks/main.yml:3: what '{{ which }}' names depends on the run. Declare 'tasks/main.yml::{{ which }}' in `dynamic` with the files it may be, or in `caller_supplied` if the caller has them. `runtime_paths` is only for what is never a source file, and nothing can check that
+No BUILD file was changed. `# gazelle:ansible_validate_references warn` lets a run go on.

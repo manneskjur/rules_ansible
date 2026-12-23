@@ -1,0 +1,6 @@
+namespace: acme
+name: tools
+version: 1.0.0
+dependencies:
+  ansible.posix: ">=1.5.0"
+  "community.general": "*"

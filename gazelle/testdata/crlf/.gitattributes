@@ -1,0 +1,6 @@
+# As a checkout on Windows may have them.
+*.yml text eol=crlf
+*.j2 text eol=crlf
+*.cfg text eol=crlf
+*.py text eol=crlf
+BUILD.in text eol=crlf

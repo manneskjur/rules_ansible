@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import configparser
 import importlib
 import importlib.util
 import locale
@@ -15,6 +14,8 @@ from collections.abc import Iterable, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from rules_ansible.config import configured
 
 #: Each program's entry point.
 PROGRAMS = {
@@ -162,16 +163,6 @@ def _is_set(
     return any(name in environ for name in variables) or any(
         configured(config, *key) is not None for key in keys
     )
-
-
-def configured(config: Path | None, section: str, key: str) -> str | None:
-    """The value of a setting in an `ansible.cfg`, read as Ansible reads it."""
-    if config is None:
-        return None
-    parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=(";",))
-    parser.read(config, encoding="utf-8")
-    value = parser.get(section, key, fallback=None)
-    return None if value is None else value.strip()
 
 
 def use_private_python(directory: Path) -> None:

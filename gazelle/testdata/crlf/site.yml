@@ -1,0 +1,7 @@
+---
+# Everything.
+- hosts: all
+  roles:
+    - web
+  tasks:
+    - include_tasks: tasks/a.yml

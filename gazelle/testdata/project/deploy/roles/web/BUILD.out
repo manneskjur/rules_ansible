@@ -1,0 +1,34 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_role")
+
+ansible_role(
+    name = "web",
+    srcs = glob(
+        ["**"],
+        exclude = ["BUILD.bazel"],
+    ),
+    anchors = {
+        "playbook_dir": "deploy",
+        "repo_root": "",
+    },
+    dynamic = {"tasks/main.yml::{{ package }}": ["files/www/index.html"]},
+    edges = {
+        "meta/main.yml": ["//shared_roles/common"],
+        "tasks/install.yml": [
+            "files/www/a/b.html",
+            "files/www/index.html",
+            "//deploy:shared.tasks/first.yml",
+            "//lib:templates",
+            "@ansible_collections//:ansible.posix",
+        ],
+        "tasks/main.yml": [
+            "tasks/install.yml",
+            "//lib:manual",  # keep
+            "//lib:stamp.txt",
+            "//shared_roles/common:common.context",
+            "//shared_roles/common:common.tasks/extra.yml",
+        ],
+    },
+    roles_path = ["shared_roles"],
+    visibility = ["//deploy:__subpackages__"],
+    deps = ["//lib:helpers"],
+)

@@ -149,7 +149,21 @@ def guess_content(path: str, role: str | None, file: File) -> str | None:
         return "template"
     if not path.endswith((".yml", ".yaml")) or relative.startswith("files/"):
         return None
-    return file.looks_like
+    # A playbook is checked by its own target, which knows where it runs from.
+    return None if file.looks_like == "playbook" else file.looks_like
+
+
+def task_kind(name: str) -> str | None:
+    """What a file of an `ansible_tasks` holds, by its path below the package.
+
+    `_task_kind` in content.bzl says the same.
+    """
+    directory = name.partition("/")[0] if "/" in name else ""
+    if directory == "templates":
+        return "template" if name.endswith(".j2") else None
+    if directory == "files" or not name.endswith((".yml", ".yaml")):
+        return None
+    return "vars" if directory == "vars" else "tasks"
 
 
 def is_unchecked(file: File, content: str, taken: str | None) -> bool:
@@ -209,11 +223,7 @@ class Checker:
         return key.removeprefix(f"{self.unit.package}/") if self.unit.package else key
 
     def check(self) -> list[str]:
-        kinds = {
-            path: kind
-            for path in self.unit.covered
-            if (kind := content_of(path, self.unit.role, self.unit.kinds))
-        }
+        kinds = self._placed()
         entry = self.unit.entry
         if (
             entry
@@ -221,6 +231,21 @@ class Checker:
             and (kind := guess_content(entry, self.unit.role, self.files[entry]))
         ):
             kinds[entry] = kind
+        self._follow(kinds)
+        self._dynamic()
+        self._stale()
+        return self.problems
+
+    def _placed(self) -> dict[str, str]:
+        """What the covered files hold whose place says so."""
+        return {
+            path: kind
+            for path in self.unit.covered
+            if (kind := content_of(path, self.unit.role, self.unit.kinds))
+        }
+
+    def _follow(self, kinds: dict[str, str]) -> set[str]:
+        """Check files of these kinds and all that they include. Return their paths."""
         collections = self._own_collections()
         seen: set[tuple[str, Use]] = set()
         starts = [(path, Use(kind, collections=collections)) for path, kind in kinds.items()]
@@ -239,9 +264,7 @@ class Checker:
                     continue
                 seen.add((path, use))
                 pending += self._read(path, use)
-        self._dynamic()
-        self._stale()
-        return self.problems
+        return {path for path, _ in seen}
 
     def _own_collections(self) -> tuple[str, ...]:
         """The `collections` that the role's tasks start with."""
@@ -461,10 +484,7 @@ class Checker:
             elif not found:
                 missing.append(name)
             for path in sorted(found):
-                covering = [edge for edge in edges if path in edge.paths]
-                if not covering:
-                    self.problem(reference.where, f"reads {path}, which is not in its `edges`")
-                self.used[reference.path].update(covering)
+                covering = self._covering(reference, path, edges)
                 if path in self.unit.files:
                     own.add(path)
                 elif reference.content:
@@ -479,6 +499,14 @@ class Checker:
         for name in undeclared:
             self._missing(reference, name, listing, use)
         return own
+
+    def _covering(self, reference: Reference, path: str, edges: list[Edge]) -> list[Edge]:
+        """The edges that give a file its reference reads."""
+        covering = [edge for edge in edges if path in edge.paths]
+        if not covering:
+            self.problem(reference.where, f"reads {path}, which is not in its `edges`")
+        self.used[reference.path].update(covering)
+        return covering
 
     def _playbook(self, reference: Reference, name: str) -> None:
         """Check a playbook of a collection."""
@@ -633,18 +661,22 @@ class Checker:
             return [], [f"roles/{candidates[0][1]} in the collection {candidates[0][0]}"]
         if name.startswith(("/", "~")):
             return [], [name]
+        places = self._role_places(name)
+        for place in places:
+            if found := [edge for edge in entries if edge.role == place]:
+                return found, places
+        # The launcher puts roles of other repositories on the search path.
+        return [edge for edge in entries if edge.role_name == name], places
+
+    def _role_places(self, name: str) -> list[str]:
+        """Where Ansible looks for a role outside collections."""
         starts = [] if self.place.base is None else [join(self.place.base, "roles")]
         starts += self.unit.roles_path
         if self.unit.role is not None:
             starts.append(posixpath.dirname(self.unit.role))
         if self.place.base is not None:
             starts.append(self.place.base)
-        places = list(dict.fromkeys(join(start, name) for start in starts))
-        for place in places:
-            if found := [edge for edge in entries if edge.role == place]:
-                return found, places
-        # The launcher puts roles of other repositories on the search path.
-        return [edge for edge in entries if edge.role_name == name], places
+        return list(dict.fromkeys(join(start, name) for start in starts))
 
     def _collection(self, reference: Reference, edges: list[Edge]) -> None:
         covering = [edge for edge in edges if reference.text in edge.collections]
@@ -691,6 +723,15 @@ def _key(reference: Reference, name: str | None) -> str:
     if name is None or WILD in name:
         return reference.key
     return f"{reference.path}::{_shown(name)}"
+
+
+def section_files(role: str, section: str, stem: str, listing: Listing) -> list[str]:
+    """The files that Ansible takes for a name such as that of `tasks_from`."""
+    base = join(role, f"{section}/{stem}")
+    for extension in ("", *EXTENSIONS):
+        if base + extension in listing.files:
+            return [base + extension]
+    return listing.below(base)
 
 
 def _is_section_file(path: str, role: str | None, section: str, stem: str) -> bool:

@@ -1,0 +1,5 @@
+- name: Nothing has this file
+  ansible.builtin.include_tasks: instal.yml
+- ansible.builtin.template: {src: "{{ which }}", dest: /etc/x}
+- ansible.builtin.include_role: {name: absent}
+- ansible.builtin.include_role: {name: web, tasks_from: absent}

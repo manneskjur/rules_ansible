@@ -1,0 +1,2 @@
+# gazelle:prefix example.com/polyglot
+# gazelle:resolve py requests @pip//requests

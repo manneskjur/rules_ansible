@@ -1,0 +1,76 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_config", "ansible_inventory", "ansible_playbook", "ansible_tasks")
+
+ansible_playbook(
+    name = "other",
+    srcs = ["other.yml"],
+    edges = {
+        "other.yml": [":site"],
+    },
+    vars = glob(["group_vars/**"]),
+    visibility = ["//visibility:public"],
+)
+
+ansible_playbook(
+    name = "site",
+    srcs = ["site.yml"],
+    edges = {
+        "site.yml": [
+            ":shared.tasks/first.yml",
+            ":shared.tasks/second.yml",
+            ":shared.vars/site.yml",
+            "//deploy/roles/web",
+            "//shared_roles/common",
+            "@ansible_collections//:community.general",
+        ],
+    },
+    roles_path = ["shared_roles"],
+    vars = glob(["group_vars/**"]),
+    visibility = ["//visibility:public"],
+)
+
+ansible_config(
+    name = "config",
+    src = "ansible.cfg",
+    plugins = ["plugins/callback/timing.py"],
+    visibility = ["//visibility:public"],
+    deps = ["//lib:helpers"],
+)
+
+ansible_tasks(
+    name = "shared",
+    srcs = [
+        "tasks/first.yml",
+        "tasks/helper.yml",
+        "tasks/second.yml",
+        "templates/footer.j2",
+        "templates/motd.j2",
+        "vars/site.yml",
+    ],
+    anchors = {
+        "playbook_dir": "deploy",
+        "repo_root": "",
+    },
+    edges = {
+        "tasks/first.yml": ["templates/motd.j2"],
+        "tasks/second.yml": [
+            "//:tools/many/a.txt",
+            "//:tools/many/b.txt",
+            "//:tools/many/c.txt",
+            "//:tools/many/d.txt",
+            "//:tools/many/e.txt",
+            "//:tools/report.sh",
+            "//deploy/src:report.py",
+            "//lib:secrets",
+        ],
+        "templates/motd.j2": ["templates/footer.j2"],
+    },
+    visibility = ["//visibility:public"],
+    deps = ["//deploy/src:report"],
+)
+
+ansible_inventory(
+    name = "inventories_dev",
+    srcs = ["inventories/dev/hosts.yml"],
+    vars = glob(["inventories/dev/group_vars/**"]),
+    visibility = ["//visibility:public"],
+)

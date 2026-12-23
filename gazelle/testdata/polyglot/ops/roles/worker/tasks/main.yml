@@ -1,0 +1,1 @@
+- shell: "{{ ansible_playbook_python }} {{ role_path }}/files/job.py"

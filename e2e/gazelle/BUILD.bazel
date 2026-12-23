@@ -1,0 +1,41 @@
+load("@gazelle//:def.bzl", "gazelle", "gazelle_binary")
+
+# gazelle:prefix example.com/e2e
+# gazelle:python_generation_mode file
+# gazelle:map_kind py_library py_library @rules_py//py:defs.bzl
+# gazelle:ansible_anchor repo_root
+
+# The Python extension needs a C compiler, which Windows may not have.
+gazelle_binary(
+    name = "gazelle_binary",
+    languages = [
+        "@gazelle//language/proto",
+        "@gazelle//language/go",
+        "@rules_python_gazelle_plugin//python",
+        "@rules_ansible_gazelle_plugin//:gazelle",
+    ],
+    tags = ["manual"],
+)
+
+gazelle(
+    name = "gazelle",
+    gazelle = ":gazelle_binary",
+)
+
+# The Ansible extension alone, which works on Windows too.
+gazelle_binary(
+    name = "gazelle_ansible_binary",
+    languages = ["@rules_ansible_gazelle_plugin//:gazelle"],
+)
+
+gazelle(
+    name = "gazelle_ansible",
+    gazelle = ":gazelle_ansible_binary",
+)
+
+# Fails if a BUILD file isn't what Gazelle would write.
+gazelle(
+    name = "gazelle_check",
+    gazelle = ":gazelle_binary",
+    mode = "diff",
+)

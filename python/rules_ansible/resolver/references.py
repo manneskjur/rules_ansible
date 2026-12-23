@@ -766,7 +766,7 @@ class Extractor:
                 ("glob", [path for path in paths if "*" in path]),
             ):
                 for names in _split(chosen):
-                    reference = Reference(self.path, line, kind, text, names)
+                    reference = Reference(self.path, line, kind, text, names, action=context.action)
                     self._anchored.append((source or text, reference))
             return bool(paths)
 

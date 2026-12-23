@@ -1,0 +1,5 @@
+- ansible.builtin.command:
+    argv: ["{{ ansible_playbook_python }}", "{{ playbook_dir }}/src/report.py"]
+- ansible.builtin.copy: {src: "{{ repo_root }}/tools/many/", dest: /srv}
+- ansible.builtin.copy: {src: "{{ repo_root }}/lib/secret.txt", dest: /srv}
+- ansible.builtin.command: sh {{ repo_root }}/tools/report.sh

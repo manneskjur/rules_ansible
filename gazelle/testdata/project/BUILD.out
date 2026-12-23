@@ -1,0 +1,2 @@
+# gazelle:ansible_anchor repo_root
+# gazelle:ansible_roles_path shared_roles

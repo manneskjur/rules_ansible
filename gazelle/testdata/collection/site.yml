@@ -1,0 +1,6 @@
+- hosts: all
+  collections: [acme.tools]
+  tasks:
+    - acme.tools.greet:
+    - include_role: {name: acme.tools.hello}
+- import_playbook: acme.tools.all

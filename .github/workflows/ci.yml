@@ -67,6 +67,52 @@ jobs:
       - name: Test failures and caching of the graph
         run: python3 e2e/graph_check.py
 
+  gazelle:
+    name: Gazelle, ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Allow unprivileged user namespaces
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      # Only to build the project: the extension doesn't need them.
+      - name: Let Bazel make symlinks
+        if: runner.os == 'Windows'
+        run: printf 'startup --windows_enable_symlinks\ncommon --enable_runfiles\n' >> ~/.bazelrc
+
+      - name: Test the extension
+        run: bazel test //...
+        working-directory: gazelle
+
+      # Their rules come back as they were, apart from the order and what people wrote.
+      - name: Write the BUILD files of a project and build it
+        run: |
+          rm deploy/roles/*/BUILD.bazel
+          bazel run //:gazelle_ansible
+          git diff --exit-code .
+          bazel build //deploy/...
+        working-directory: e2e/gazelle
+
+      - name: Check that Gazelle has nothing to change in a project
+        if: runner.os != 'Windows'
+        run: bazel run //:gazelle_check
+        working-directory: e2e/gazelle
+
+      # The checks compare what the extension wrote with the content.
+      - name: Build and test the project
+        if: runner.os != 'Windows'
+        run: bazel test //...
+        working-directory: e2e/gazelle
+
   # What a remote worker may look like.
   no-python:
     name: no system Python

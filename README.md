@@ -110,6 +110,8 @@ ansible_test(
 | `ansible_config` | An `ansible.cfg`, its plugins and the Python libraries they import |
 | `ansible_tree` | Any of these, staged for a Python test of your own |
 
+You don't have to write these by hand. The [Gazelle extension](gazelle/README.md) writes the BUILD files of a whole repository, `edges` included, and keeps them current.
+
 ### One target for each file
 
 | Label | What depends on it |
@@ -198,6 +200,7 @@ Any rule that provides the `PyInfo` of [rules_py](https://github.com/aspect-buil
 - Files that `edges` leaves out of a directory in another package, if no role or other rule of this ruleset has them. If a task copies the directory or globs it, the check knows only of the files that you named. Name a `filegroup` that globs the whole directory instead.
 - A path below a directory that another file's variable holds. If `set_fact`, a role default or an include's `vars` sets `here` to `{{ role_path }}`, then `{{ here }}/files/x` in a command isn't seen as a path. Join it to `role_path` itself.
 - A filter or test plugin that opens files.
+- A playbook inside a role, such as the `tests/test.yml` that `ansible-galaxy init` writes.
 - Whether a handler that `notify` names exists ([#3](https://github.com/manneskjur/rules_ansible/issues/3)).
 - Whether `supplies` names the right files, if the caller's `vars` set the name literally ([#4](https://github.com/manneskjur/rules_ansible/issues/4)).
 - What a `PYTHONPATH` from the environment adds to the libraries that a task imports ([#9](https://github.com/manneskjur/rules_ansible/issues/9)).
