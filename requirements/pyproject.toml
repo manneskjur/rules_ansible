@@ -1,0 +1,17 @@
+# The README says how to update the lock.
+[project]
+name = "rules-ansible"
+version = "0.0.0"
+requires-python = ">=3.13"
+dependencies = [
+    "ansible-core==2.22.1",
+    "ansible-lint==26.11.1",
+    # ansible-core 2.22.1 imports DSA keys, which later releases warn about on every run.
+    "cryptography<51",
+    # The resolver's.
+    "jinja2",
+    "pyyaml",
+]
+
+[tool.uv]
+package = false

@@ -1,15 +1,12 @@
 """The Ansible toolchain."""
 
-load("@rules_python//python:defs.bzl", "PyInfo")
-load("@rules_python//python/api:api.bzl", "py_common")
-load(":controller.bzl", "python_files")
+load(":libraries.bzl", "PYTHON_LIBRARY", "merge_libraries", "python_files", "python_library")
 
 TOOLCHAIN_TYPE = Label("//ansible:toolchain_type")
 
 def _merge_python(ctx, targets):
-    """DefaultInfo and PyInfo of the union of Python `targets`."""
-    api = py_common.get(ctx)
-    return [
+    """The providers of the union of Python `targets`."""
+    return merge_libraries([python_library(target) for target in targets]) + [
         DefaultInfo(
             files = depset(transitive = [t[DefaultInfo].files for t in targets]),
             runfiles = ctx.runfiles(transitive_files = depset(transitive = python_files(targets))).merge_all(
@@ -17,7 +14,6 @@ def _merge_python(ctx, targets):
                 [t[DefaultInfo].default_runfiles for t in targets],
             ),
         ),
-        api.merge_py_infos([t[PyInfo] for t in targets]),
     ]
 
 def _toolchain_impl(ctx):
@@ -29,9 +25,9 @@ def _toolchain_impl(ctx):
 ansible_toolchain_rule = rule(
     implementation = _toolchain_impl,
     attrs = {
-        "ansible_core": attr.label(mandatory = True, providers = [PyInfo]),
-        "ansible_lint": attr.label(providers = [PyInfo]),
-        "deps": attr.label_list(providers = [PyInfo]),
+        "ansible_core": attr.label(mandatory = True, providers = PYTHON_LIBRARY),
+        "ansible_lint": attr.label(providers = PYTHON_LIBRARY),
+        "deps": attr.label_list(providers = PYTHON_LIBRARY),
     },
 )
 
@@ -47,6 +43,6 @@ def _current_impl(ctx):
 current_ansible = rule(
     implementation = _current_impl,
     doc = "The registered toolchain's packages, as a Python library.",
-    attrs = {"lint": attr.bool(doc = "Also include ansible-lint.")} | py_common.API_ATTRS,
+    attrs = {"lint": attr.bool(doc = "Also include ansible-lint.")},
     toolchains = [TOOLCHAIN_TYPE],
 )

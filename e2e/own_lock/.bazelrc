@@ -1,6 +1,4 @@
 common --lockfile_mode=off
-common --repo_env=DO_NOT_TRACK=1
-build --@aspect_rules_py//py:python_version=3.13
+common --@rules_py//py:python_version=3.13
+common --@packages//dep_group=own-lock
 test --test_output=errors
-build --@packages//dep_group=own-lock
-common --@aspect_rules_py//py:emit_rules_python_providers

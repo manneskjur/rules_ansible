@@ -8,8 +8,5 @@ local_path_override(
     path = "../..",
 )
 
-bazel_dep(name = "platforms", version = "1.0.0")
-bazel_dep(name = "rules_python", version = "2.5.2")
-
-python = use_extension("@rules_python//python/extensions:python.bzl", "python")
-python.defaults(python_version = "3.13")
+bazel_dep(name = "platforms", version = "1.1.0")
+bazel_dep(name = "rules_py", version = "2.0.0-rc1")

@@ -4,60 +4,38 @@ module(
     name = "rules_ansible",
     # .github/workflows/release_prep.sh writes the real one into each release.
     version = "0.0.0",
-    # rules_python 2.5.2 needs flag_alias, which Bazel 8.6 added.
-    bazel_compatibility = [">=8.6.0"],
+    # As rules_py has it.
+    bazel_compatibility = [
+        ">=8.6.0",
+        "-9.0.0",
+    ],
 )
 
-bazel_dep(name = "bazel_skylib", version = "1.8.2")
-bazel_dep(name = "platforms", version = "1.0.0")
-bazel_dep(name = "rules_python", version = "2.5.2")
+bazel_dep(name = "bazel_skylib", version = "1.9.2")
+bazel_dep(name = "platforms", version = "1.1.0")
+bazel_dep(name = "rules_py", version = "2.0.0-rc1")
+
+# For its PyInfo and its runfiles library. Keep it at the version that rules_py asks for.
+bazel_dep(name = "rules_python", version = "1.9.0")
 
 bazel_dep(name = "buildifier_prebuilt", version = "10.3.0.2", dev_dependency = True)
 
+# The Python of the resolver and of the default controller.
+interpreters = use_extension("@rules_py//py:extensions.bzl", "python_interpreters")
+interpreters.toolchain(python_version = "3.13")
+
 # The default controller. A repository that registers its own ansible_toolchain
-# never downloads these packages.
-PYTHON_VERSIONS = [
-    "3.13",
-    "3.14",
-    "3.15",
-]
-
-# Workers need not be like the host, so the packages are locked for each of these.
-PLATFORMS = [
-    "{os}_{arch}",  # The host, whatever it is.
-    "linux_aarch64",
-    "linux_x86_64",
-    "osx_aarch64",
-    "osx_x86_64",
-    "windows_x86_64",
-]
-
-python = use_extension("@rules_python//python/extensions:python.bzl", "python")
-
-[
-    python.toolchain(python_version = version)
-    for version in PYTHON_VERSIONS
-]
-
-pip = use_extension("@rules_python//python/extensions:pip.bzl", "pip")
-
-[
-    pip.parse(
-        hub_name = "rules_ansible_pip",
-        python_version = version,
-        requirements_lock = "//requirements:lock.txt",
-        target_platforms = PLATFORMS,
-    )
-    for version in PYTHON_VERSIONS
-]
-
-use_repo(pip, "rules_ansible_pip")
+# downloads only what the resolver needs of these packages.
+uv = use_extension("@rules_py//uv:extensions.bzl", "uv")
+uv.declare_hub(hub_name = "rules_ansible_packages")
+uv.project(
+    hub_name = "rules_ansible_packages",
+    lock = "//requirements:uv.lock",
+    pyproject = "//requirements:pyproject.toml",
+)
+use_repo(uv, "rules_ansible_packages")
 
 controller = use_extension("//ansible:extensions.bzl", "controller")
 use_repo(controller, "rules_ansible_settings")
 
 register_toolchains("//ansible:default_toolchain")
-
-# Developing the ruleset itself.
-dev_python = use_extension("@rules_python//python/extensions:python.bzl", "python", dev_dependency = True)
-dev_python.defaults(python_version = "3.13")

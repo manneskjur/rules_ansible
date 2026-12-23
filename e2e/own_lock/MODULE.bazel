@@ -1,19 +1,16 @@
-"""A controller from the consumer's own lock file, installed by aspect_rules_py."""
+"""A controller from the consumer's own lock file, installed by rules_py."""
 
 module(name = "e2e_own_lock")
 
-bazel_dep(name = "aspect_rules_py", version = "2.0.0-alpha.10")
-bazel_dep(name = "rules_python", version = "2.5.2")
+bazel_dep(name = "rules_py", version = "2.0.0-rc1")
+bazel_dep(name = "rules_python", version = "1.9.0")
 bazel_dep(name = "rules_ansible")
 local_path_override(
     module_name = "rules_ansible",
     path = "../..",
 )
 
-python = use_extension("@rules_python//python/extensions:python.bzl", "python")
-python.defaults(python_version = "3.13")
-
-uv = use_extension("@aspect_rules_py//uv:extensions.bzl", "uv")
+uv = use_extension("@rules_py//uv:extensions.bzl", "uv")
 uv.declare_hub(hub_name = "packages")
 uv.project(
     hub_name = "packages",

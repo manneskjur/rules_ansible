@@ -1,1 +1,0 @@
-NAME = "below_aspect"

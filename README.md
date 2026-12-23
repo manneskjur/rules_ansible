@@ -13,7 +13,7 @@ bazel_dep(name = "rules_ansible", version = "...")
 
 Until the module is in the Bazel Central Registry, point an `archive_override` at a [release](https://github.com/manneskjur/rules_ansible/releases).
 
-It needs Bazel 8.6 or later. Linux and macOS can run a controller. Ansible has no Windows controller, so on Windows the targets that need one are skipped as incompatible.
+It needs Bazel 8.6 or later, but not 9.0.0. Linux and macOS can run a controller. Ansible has no Windows controller, so on Windows the targets that need one are skipped as incompatible.
 
 ## Run Ansible
 
@@ -177,7 +177,7 @@ A role can come from another Bazel module, as `@other//roles/web`. It is checked
 
 This is the only way to make a library importable. In `data`, or in the `srcs` of a test, it is refused. A plain `.py` file there is staged, but don't count on importing it.
 
-Any rule that provides rules_python's `PyInfo` works. For aspect_rules_py's, set `common --@aspect_rules_py//py:emit_rules_python_providers` in `.bazelrc`.
+Any rule that provides the `PyInfo` of [rules_py](https://github.com/aspect-build/rules_py) or rules_python works.
 
 ### What the check can't tell
 
@@ -245,9 +245,26 @@ controller = use_extension("@rules_ansible//ansible:extensions.bzl", "controller
 controller.python(version = "3.12")
 ```
 
-The packages can be any targets with rules_python's `PyInfo`. Packages from aspect_rules_py have a different provider. Wrap them in its `py_library` and set `--@aspect_rules_py//py:emit_rules_python_providers`, as [e2e/own_lock](e2e/own_lock) does.
+The packages can be any targets with the `PyInfo` of rules_py or rules_python, such as those of a rules_py `uv` hub or of `pip.parse`. If the hub has a `dep_group`, set it for the whole build in `.bazelrc`, as [e2e/own_lock](e2e/own_lock) does.
 
-`@rules_ansible//ansible:current` is the registered controller as a Python library, and `:current_lint` adds ansible-lint. A Python target of your own that uses them needs the same `python_version`.
+rules_py brings Python 3.13. For another version, register an interpreter with its `python_interpreters` extension.
+
+If your build runs actions on another platform than your own, such as remote Linux workers from a Mac, rules_py has to know the workers' C library. Set both flags on the execution platform, with the oldest version that your workers have:
+
+```starlark
+platform(
+    name = "workers",
+    constraint_values = ["@platforms//cpu:x86_64", "@platforms//os:linux"],
+    flags = [
+        "--@rules_py//py:platform_libc=glibc",
+        "--@rules_py//py:platform_version=2.35",
+    ],
+)
+```
+
+rules_py had the module name `aspect_rules_py` up to 2.0.0-alpha.10, and that counts as another rule set. If you still use it, set `common --@aspect_rules_py//py:emit_rules_python_providers`, and wrap the packages from its hub in a `py_library`.
+
+`@rules_ansible//ansible:current` is the registered controller as a Python library, and `:current_lint` adds ansible-lint. A Python target of your own that uses them needs the same `python_version`, set on the target or with `common --@rules_py//py:python_version=3.13` in `.bazelrc`.
 
 ## Develop
 
@@ -263,12 +280,10 @@ python3 e2e/graph_check.py
 python3 e2e/modules_check.py
 ```
 
-To update the bundled packages, edit `requirements/requirements.in` and run:
+To update the bundled packages, edit `requirements/pyproject.toml` and run:
 
 ```shell
-cd requirements
-uv pip compile --universal --python-version 3.13 --generate-hashes --no-annotate --no-strip-markers --upgrade requirements.in -o lock.txt
-cd ..
+uv lock --upgrade --directory requirements
 bazel run //python/rules_ansible/resolver:update_routing
 ```
 

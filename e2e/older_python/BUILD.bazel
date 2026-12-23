@@ -1,5 +1,5 @@
 load("@rules_ansible//ansible:defs.bzl", "ansible_config", "ansible_test")
-load("@rules_python//python:defs.bzl", "py_library", "py_test")
+load("@rules_py//py:defs.bzl", "py_library", "py_test")
 
 [
     ansible_test(
@@ -21,11 +21,16 @@ py_test(
 
 # A library that differs with the version, as a compiled package does. The
 # controller gets the one for its own Python.
+config_setting(
+    name = "is_project_python",
+    flag_values = {"@rules_py//py:python_version": "3.12"},
+)
+
 genrule(
     name = "write_built_for",
     outs = ["built_for.py"],
     cmd = select({
-        "@rules_python//python/config_settings:is_python_3.12": "echo 'VERSION = (3, 12)' > $@",
+        ":is_project_python": "echo 'VERSION = (3, 12)' > $@",
         "//conditions:default": "echo 'VERSION = (3, 13)' > $@",
     }),
 )

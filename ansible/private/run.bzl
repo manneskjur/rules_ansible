@@ -10,12 +10,6 @@ NOT_WINDOWS = select({
     "//conditions:default": [],
 })
 
-# rules_python starts programs with the host's `python3` by default, and a remote
-# worker need not have one. This starts them with the toolchain's.
-HERMETIC_PYTHON = {
-    Label("@rules_python//python/config_settings:bootstrap_impl"): "script",
-}
-
 _LAUNCHER = Label("//python/rules_ansible/launcher:run")
 _LINT_LAUNCHER = Label("//python/rules_ansible/launcher:run_lint")
 
