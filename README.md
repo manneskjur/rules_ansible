@@ -178,6 +178,8 @@ Encrypted files are staged as they are. Nothing here decrypts them or needs a pa
 
 A role can come from another Bazel module, as `@other//roles/web`. It is checked like your own, its messages start with `external/other+/`, and an `ansible_test` finds it by its name. A reference of its own that you supply is `@other//roles/web:tasks/main.yml::{{ template }}`.
 
+Any edit of a file, even of a comment, reruns the checks that read it. [If you only test](#if-you-only-test), builds can leave them out.
+
 ### If you only test
 
 Ansible content has no build output, so you may only care about these checks when you run tests. They are Bazel validation actions, and `.bazelrc` can leave them out of builds:

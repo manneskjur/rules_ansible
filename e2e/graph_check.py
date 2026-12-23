@@ -4,7 +4,7 @@ import json
 
 from harness import Workspace
 
-WEB, DB, RENDER = "//:web_test", "//:db_test", "//:render_test"
+WEB, DB, RENDER, GREET = "//:web_test", "//:db_test", "//:render_test", "//:greet_test"
 WEB_BUILD, WEB_MAIN = "roles/web/BUILD.bazel", "roles/web/tasks/main.yml"
 
 with Workspace("graph") as workspace:
@@ -17,25 +17,24 @@ with Workspace("graph") as workspace:
     def refuses(path: str, old: str, new: str, *messages: str) -> None:
         original = (workspace.root / path).read_text()
         workspace.replace(path, old, new)
-        output = workspace.fails("test", "//:web_test", "//:db_test", "//:render_test")
+        output = workspace.fails("build", "//:all")
         for message in messages:
             assert message in output, f"expected {message!r} in:\n{output}"
         (workspace.root / path).write_text(original)
 
     ran, _ = workspace.test("//:all")
-    assert ran == {WEB, DB, RENDER}, ran
+    assert ran == {WEB, DB, RENDER, GREET}, ran
 
     # A query for a file's dependents finds the same tests as an edit reruns.
     query = "tests(rdeps(//..., //roles/web:tasks/install/posix.yml))"
     assert workspace.query(query) == {WEB}
 
-    # Each file is read once and each target checked once, though tests and
-    # Python libraries have a configuration of their own.
-    for mnemonic in ("AnsibleCheck", "AnsibleReferences"):
-        lines = workspace.aquery(f"mnemonic('{mnemonic}', deps(//...))").splitlines()
-        targets = [line.strip() for line in lines if line.startswith("  Target: ")]
-        assert targets, f"no {mnemonic} in {lines}"
-        assert len(targets) == len(set(targets)), f"{mnemonic} runs more than once: {targets}"
+    # Each target is checked once, though tests and Python libraries have a
+    # configuration of their own.
+    lines = workspace.aquery("mnemonic('AnsibleCheck', deps(//...))").splitlines()
+    targets = [line.strip() for line in lines if line.startswith("  Target: ")]
+    assert targets, f"no check in {lines}"
+    assert len(targets) == len(set(targets)), f"a check runs more than once: {targets}"
 
     # The packages of the checks and the controller are locked for workers that
     # are not like this machine. Tests for one also need its C++ toolchain, for
@@ -73,8 +72,8 @@ with Workspace("graph") as workspace:
     reruns("inventory/group_vars/databases.yml", "5432", "5433", DB)
     reruns("inventory/group_vars/vaulted.yml", "6162", "6163")
     reruns("templates/motd.j2", "Welcome to", "{# #}Welcome to", RENDER)
-    reruns("collection/plugins/filter/twice.py", "text * 2", "2 * text", RENDER)
-    reruns("lib/loud.py", "def", "# Loud.\ndef", WEB, DB, RENDER)
+    reruns("collection/plugins/filter/twice.py", "text * 2", "2 * text", RENDER, GREET)
+    reruns("lib/loud.py", "def", "# Loud.\ndef", WEB, DB, RENDER, GREET)
     # Behind one role's `deps`.
     reruns("lib/lower.py", "def", "# Lower.\ndef", DB)
 
@@ -128,6 +127,21 @@ with Workspace("graph") as workspace:
             f"shared/{name} is read as a template",
             "Nothing checks what that refers to",
         )
+    # The role that has the file and the reference knows what `pages` holds. This playbook doesn't.
+    refuses(
+        "anchored.yml",
+        "ansible.builtin.copy:",
+        "ansible.builtin.template:",
+        "roles/anchored/files/page.yml as a template, but //roles/anchored:anchored.files/page.yml"
+        " checks it as plain data",
+    )
+    refuses(
+        "BUILD.bazel",
+        '["//shared:shared.stamp.j2"]}',
+        '["//shared:bare.j2"]}',
+        "shared/bare.j2 is read as a template",
+        "Nothing checks what that refers to",
+    )
     # A library is importable from `deps` alone.
     refused = "Python library, which nothing could import"
     refuses("roles/db/BUILD.bazel", "    deps = [", "    data = [", refused)

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import json
+import functools
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -32,41 +32,45 @@ class File:
     #: The `collections` of a role's `meta/main.yml`.
     collections: tuple[str, ...] = ()
 
-    @classmethod
-    def from_json(cls, data: dict[str, Any]) -> File:
-        extracts = {
-            content: Extract(tuple(map(Reference.from_json, one["references"])), one.get("error"))
-            for content, one in data["extracts"].items()
-        }
-        return cls(extracts, data.get("looks_like"), tuple(data.get("collections", ())))
-
-    def to_json(self) -> dict[str, Any]:
-        return {
-            "extracts": {
-                content: {
-                    "references": [reference.to_json() for reference in one.references],
-                    **({"error": one.error} if one.error else {}),
-                }
-                for content, one in self.extracts.items()
-                if one.references or one.error
-            },
-            **({"looks_like": self.looks_like} if self.looks_like else {}),
-            **({"collections": self.collections} if self.collections else {}),
-        }
-
     def read_as(self, content: str) -> Extract:
         return self.extracts.get(content, Extract())
 
 
-def extract(path: str, data: bytes, anchors: list[str]) -> File:
-    """Read the file at the workspace path `path`."""
+class LazyFile:
+    """A file whose references are extracted for the kinds of content it is read as."""
+
+    def __init__(self, path: str, text: str, anchors: tuple[str, ...]):
+        self.path = path
+        self.text = text
+        self.anchors = list(anchors)
+        self.extracts: dict[str, Extract] = {}
+
+    def read_as(self, content: str) -> Extract:
+        if content not in self.extracts:
+            self.extracts[content] = extract_as(content, self.path, self.text, self.anchors)
+        return self.extracts[content]
+
+    @functools.cached_property
+    def _description(self) -> tuple[str | None, tuple[str, ...]]:
+        return describe(self.path, self.text)
+
+    @property
+    def looks_like(self) -> str | None:
+        return self._description[0]
+
+    @property
+    def collections(self) -> tuple[str, ...]:
+        return self._description[1]
+
+
+@functools.lru_cache(maxsize=1024)
+def extract(path: str, data: bytes, anchors: tuple[str, ...]) -> File | LazyFile:
+    """The file at the workspace path `path`. A worker keeps it for the next check that reads it."""
     try:
-        text = data.decode("utf-8")
+        return LazyFile(path, data.decode("utf-8"), anchors)
     except UnicodeDecodeError as error:
         failed = Extract(error=f"1: {error}")
         return File({content: failed for content in CONTENTS})
-    extracts = {content: extract_as(content, path, text, anchors) for content in CONTENTS}
-    return File(extracts, *describe(path, text))
 
 
 def extract_as(content: str, path: str, text: str, anchors: list[str]) -> Extract:
@@ -95,31 +99,18 @@ def describe(path: str, text: str) -> tuple[str | None, tuple[str, ...]]:
     return None, ()
 
 
-class Files(dict[str, File]):
-    """The references of files by their paths. Those of `plain` files are extracted when needed."""
+class Files(dict[str, File | LazyFile]):
+    """The files that a check can read, by their paths. Each is read when it is needed."""
 
-    def __init__(self, plain: dict[str, Path], anchors: list[str]):
+    def __init__(self, sources: dict[str, tuple[Path, tuple[str, ...]]]):
+        """`sources` has where each file is, and the anchors of the target that has it."""
         super().__init__()
-        self.plain = plain
-        self.anchors = anchors
+        self.sources = sources
 
-    def __missing__(self, path: str) -> File:
-        if path not in self.plain:
-            raise KeyError(path)
-        self[path] = extract(path, self.plain[path].read_bytes(), self.anchors)
+    def __missing__(self, path: str) -> File | LazyFile:
+        source, anchors = self.sources[path]
+        self[path] = extract(path, source.read_bytes(), anchors)
         return self[path]
 
     def get(self, path: str, default: Any = None) -> Any:
-        try:
-            return self[path]
-        except KeyError:
-            return default
-
-
-def dump(files: dict[str, File]) -> str:
-    return json.dumps({path: file.to_json() for path, file in files.items()}, sort_keys=True)
-
-
-def read(path: Path) -> dict[str, File]:
-    data = json.loads(path.read_text(encoding="utf-8"))
-    return {name: File.from_json(file) for name, file in data.items()}
+        return self[path] if path in self.sources else default

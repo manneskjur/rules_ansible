@@ -1,0 +1,7 @@
+- name: Render files that the caller has
+  ansible.builtin.template:
+    src: "{{ item }}"
+    dest: "/tmp/{{ item | basename }}"
+    mode: "0644"
+  loop:
+    - "{{ pages }}/index.j2"

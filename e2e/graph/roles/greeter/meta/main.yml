@@ -1,0 +1,3 @@
+# Its task files can use short names of this collection.
+collections:
+  - acme.tools

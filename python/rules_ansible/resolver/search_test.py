@@ -350,7 +350,7 @@ def found_by_check(role: str, start: str, files: dict[str, str]) -> set[str]:
         edges={},
         anchors={"playbook_dir": ""},
     )
-    extracts = {path: extract(path, text.encode(), []) for path, text in files.items()}
+    extracts = {path: extract(path, text.encode(), ()) for path, text in files.items()}
     problems = Checker(unit, extracts).check()
     pattern = re.compile(rf"{re.escape(role)}/{re.escape(start)}:\d+: reads (\S+), which is not")
     return {match[1] for problem in problems if (match := pattern.match(problem))}

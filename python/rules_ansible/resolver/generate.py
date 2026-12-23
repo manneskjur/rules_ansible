@@ -7,7 +7,6 @@ repository as it needs them. The rules of the search are those of the check.
 from __future__ import annotations
 
 import ast
-import functools
 import json
 import os
 import posixpath
@@ -32,7 +31,7 @@ from rules_ansible.resolver.check import (
     section_files,
 )
 from rules_ansible.resolver.expressions import WILD
-from rules_ansible.resolver.extract import Extract, File, describe, extract, extract_as
+from rules_ansible.resolver.extract import File, LazyFile, extract
 from rules_ansible.resolver.index import Index
 from rules_ansible.resolver.index import describe as describe_collection
 from rules_ansible.resolver.paths import Listing, Place, Use, join, split_anchor
@@ -151,34 +150,7 @@ def _matches(pattern: str, name: str) -> bool:
     return bool(re.fullmatch(paths._regex(pattern), name, re.DOTALL))
 
 
-class _Lazy:
-    """A file whose references are extracted for the kinds of content it is read as."""
-
-    def __init__(self, path: str, text: str, anchors: tuple[str, ...]):
-        self.path = path
-        self.text = text
-        self.anchors = list(anchors)
-        self.extracts: dict[str, Extract] = {}
-
-    def read_as(self, content: str) -> Extract:
-        if content not in self.extracts:
-            self.extracts[content] = extract_as(content, self.path, self.text, self.anchors)
-        return self.extracts[content]
-
-    @functools.cached_property
-    def _description(self) -> tuple[str | None, tuple[str, ...]]:
-        return describe(self.path, self.text)
-
-    @property
-    def looks_like(self) -> str | None:
-        return self._description[0]
-
-    @property
-    def collections(self) -> tuple[str, ...]:
-        return self._description[1]
-
-
-class Contents(dict[str, File | _Lazy]):
+class Contents(dict[str, File | LazyFile]):
     """The references of the repository's files, extracted when needed."""
 
     def __init__(self, disk: Disk, anchors: tuple[str, ...]):
@@ -186,14 +158,10 @@ class Contents(dict[str, File | _Lazy]):
         self.disk = disk
         self.anchors = anchors
 
-    def __missing__(self, path: str) -> File | _Lazy:
+    def __missing__(self, path: str) -> File | LazyFile:
         if path not in self.disk.files:
             raise KeyError(path)
-        data = Path(self.disk.root, path).read_bytes()
-        try:
-            self[path] = _Lazy(path, data.decode("utf-8"), self.anchors)
-        except UnicodeDecodeError:
-            self[path] = extract(path, data, list(self.anchors))
+        self[path] = extract(path, Path(self.disk.root, path).read_bytes(), self.anchors)
         return self[path]
 
     def get(self, path: str, default: Any = None) -> Any:

@@ -1,0 +1,13 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_role")
+
+# Only this role knows what `pages` holds. Its callers don't.
+ansible_role(
+    name = "anchored",
+    srcs = glob(
+        ["**"],
+        exclude = ["BUILD.bazel"],
+    ),
+    anchors = {"pages": "pages"},
+    caller_supplied = ["tasks/main.yml::{{ pages }}/index.j2"],
+    visibility = ["//visibility:public"],
+)

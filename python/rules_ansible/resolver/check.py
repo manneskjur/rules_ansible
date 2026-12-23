@@ -9,11 +9,12 @@ from __future__ import annotations
 import posixpath
 import re
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from rules_ansible.resolver import routing
 from rules_ansible.resolver.expressions import ANCHOR, WILD
-from rules_ansible.resolver.extract import File
+from rules_ansible.resolver.extract import File, LazyFile
 from rules_ansible.resolver.index import Index
 from rules_ansible.resolver.modules import MODULES, NETWORK_GROUPS
 from rules_ansible.resolver.paths import (
@@ -26,7 +27,7 @@ from rules_ansible.resolver.paths import (
     join,
     split_anchor,
 )
-from rules_ansible.resolver.references import Reference
+from rules_ansible.resolver.references import CONTENTS, Reference
 
 SECTIONS = {"tasks": "tasks", "handlers": "handlers", "vars": "vars", "defaults": "vars"}
 _COLLECTION_NAME = re.compile(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*){2,}")
@@ -138,7 +139,7 @@ def content_of(path: str, role: str | None, kinds: dict[str, str]) -> str | None
     return None
 
 
-def guess_content(path: str, role: str | None, file: File) -> str | None:
+def guess_content(path: str, role: str | None, file: File | LazyFile) -> str | None:
     """What a file outside the usual directories holds, judged by its content.
 
     Whoever includes it is in another target and knows. That target's check
@@ -166,7 +167,7 @@ def task_kind(name: str) -> str | None:
     return "vars" if directory == "vars" else "tasks"
 
 
-def is_unchecked(file: File, content: str, taken: str | None) -> bool:
+def is_unchecked(file: File | LazyFile, content: str, taken: str | None) -> bool:
     """Whether a file that is read as `content` refers to what its own target doesn't check.
 
     That target takes the file for `taken`.
@@ -177,11 +178,11 @@ def is_unchecked(file: File, content: str, taken: str | None) -> bool:
     return bool(found.references or found.error)
 
 
-def contents_of(file: File, key: str) -> list[str]:
+def contents_of(file: File | LazyFile, key: str) -> list[str]:
     """What a file holds that the reference `key` of `file` reads."""
     contents: set[str] = set()
-    for one in file.extracts.values():
-        for outer in one.references:
+    for kind in CONTENTS:
+        for outer in file.read_as(kind).references:
             for reference in (outer, *(r for _, choice in outer.choices for r in choice)):
                 if key not in {_key(reference, name) for name in (None, *(reference.names or ()))}:
                     continue
@@ -194,7 +195,12 @@ def contents_of(file: File, key: str) -> list[str]:
 
 
 class Checker:
-    def __init__(self, unit: Unit, files: dict[str, File], indexes: dict[str, Index] | None = None):
+    def __init__(
+        self,
+        unit: Unit,
+        files: Mapping[str, File | LazyFile],
+        indexes: dict[str, Index] | None = None,
+    ):
         self.unit = unit
         self.files = files
         self.indexes = indexes or {}

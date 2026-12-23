@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable
-from dataclasses import MISSING, dataclass, fields, replace
+from dataclasses import dataclass, replace
 from typing import Any
 
 import jinja2
@@ -129,34 +129,6 @@ class Reference:
     @property
     def where(self) -> str:
         return f"{self.path}:{self.line}"
-
-    def to_json(self) -> dict[str, Any]:
-        """The fields that differ from their defaults."""
-        result = {
-            field.name: getattr(self, field.name)
-            for field in fields(self)
-            if field.default is MISSING or getattr(self, field.name) != field.default
-        }
-        if self.choices:
-            result["choices"] = [
-                [name, [reference.to_json() for reference in references]]
-                for name, references in self.choices
-            ]
-        return result
-
-    @classmethod
-    def from_json(cls, data: dict[str, Any]) -> Reference:
-        values = {
-            key: tuple(value) if isinstance(value, list) else value for key, value in data.items()
-        }
-        if "sections" in data:
-            values["sections"] = tuple(map(tuple, data["sections"]))
-        if "choices" in data:
-            values["choices"] = tuple(
-                (name, tuple(map(cls.from_json, references)))
-                for name, references in data["choices"]
-            )
-        return cls(**values)
 
 
 def is_bounded(name: str) -> bool:

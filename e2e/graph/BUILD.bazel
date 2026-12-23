@@ -14,6 +14,29 @@ ansible_playbook(
     runtime_paths = ["web.yml::lookup('file', web_directory ~ '/web.conf')"],
 )
 
+ansible_playbook(
+    name = "greet",
+    srcs = ["greet.yml"],
+    edges = {
+        "greet.yml": [
+            "//roles/greeter:greeter.context",
+            "//roles/greeter:greeter.tasks/greet.yml",
+        ],
+    },
+)
+
+ansible_playbook(
+    name = "anchored",
+    srcs = ["anchored.yml"],
+    edges = {
+        "anchored.yml": [
+            "//roles/anchored",
+            "//roles/anchored:anchored.files/page.yml",
+        ],
+    },
+    supplies = {"//roles/anchored:tasks/main.yml::{{ pages }}/index.j2": ["//shared:shared.stamp.j2"]},
+)
+
 # Runs web's tasks/register.yml, which runs db's tasks/listen.yml.
 ansible_playbook(
     name = "db",
@@ -68,6 +91,7 @@ ansible_playbook(
     )
     for play, variables in {
         "db": ["//inventory:inventory.group_vars/databases.yml"],
+        "greet": [],
         "render": [],
         "web": [],
     }.items()
