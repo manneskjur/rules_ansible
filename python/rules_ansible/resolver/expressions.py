@@ -32,6 +32,7 @@ _SETTINGS = re.compile(r"^#jinja2:([^\n]*)\n")
 #: Filters whose result is no text that could hold a path.
 _NOT_TEXT = {"bool", "count", "length", "type_debug"}
 _BETWEEN_WORDS = (" ", "\n")
+_NAMED = re.compile(f"{ANCHOR}([^{ANCHOR}]+){ANCHOR}")
 #: An anchor without a path: at the end, or before something else than a name below it.
 _BARE = re.compile(f"{ANCHOR}[^{ANCHOR}]+{ANCHOR}(?!/*(?:\\.\\.?/+)*(?!\\.\\.?(?:/|$))[^/\\s])")
 #: Filters that change neither a path nor a list of them.
@@ -138,12 +139,21 @@ def is_lost(node: nodes.Node, scope: Scope) -> bool:
     """
     if isinstance(node, nodes.Filter) and node.name in _NOT_TEXT:
         return False
-    if not any(holds_anchor(evaluate(part, scope)) for part in _operands(node)):
+    if not any(holds_anchor(evaluate(part, scope)) for part in operands(node)):
         return False
     values = evaluate(node, scope)
     return _holds(
         values, lambda one: one is UNKNOWN or (isinstance(one, str) and WILD in one)
     ) and not _holds(values, lambda one: isinstance(one, str) and ANCHOR in one)
+
+
+def anchors_of(value: Any) -> frozenset[str]:
+    """The names of the anchors in a value."""
+    if isinstance(value, dict):
+        return anchors_of([*value, *value.values()])
+    if isinstance(value, (list, tuple)):
+        return frozenset().union(*map(anchors_of, value))
+    return frozenset(_NAMED.findall(value)) if isinstance(value, str) else frozenset()
 
 
 def holds_anchor(value: Any) -> bool:
@@ -159,7 +169,7 @@ def _holds(value: Any, is_one: Callable[[Any], bool]) -> bool:
     return is_one(value)
 
 
-def _operands(node: nodes.Node) -> list[nodes.Node]:
+def operands(node: nodes.Node) -> list[nodes.Node]:
     """What an operation makes its result from."""
     if isinstance(node, nodes.BinExpr):
         return [node.left, node.right]

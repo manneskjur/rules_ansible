@@ -1,0 +1,13 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_role")
+
+ansible_role(
+    name = "web",
+    srcs = glob(
+        ["**"],
+        exclude = ["BUILD.bazel"],
+    ),
+    anchors = {
+        "repo_root": "",
+    },
+    dynamic = {"tasks/main.yml::{{ repo_root | recipe_of(inputs) }}": ["//:one.txt"]},
+)

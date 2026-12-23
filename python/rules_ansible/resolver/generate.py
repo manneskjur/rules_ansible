@@ -259,6 +259,12 @@ class Generator(Checker):
     def _elsewhere(self, reference: Reference, path: str, edges: list[Edge]) -> None:
         pass  # The check of the target says so.
 
+    def reference(self, reference: Reference, use: Use) -> set[str]:
+        # Without them the check would not see it, and refuse its declaration.
+        for name in reference.anchors:
+            self.place.anchor(name)
+        return super().reference(reference, use)
+
     def _undecided(self, reference: Reference) -> None:
         self._level = "undeclared"
         super()._undecided(reference)
