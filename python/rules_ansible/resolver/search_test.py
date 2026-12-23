@@ -70,6 +70,8 @@ class PlaybookTest(unittest.TestCase):
                 **os.environ,
                 "PYTHONPATH": os.pathsep.join(sys.path),
                 "HOME": str(root),
+                # The packages come without bytecode, and compiling them is most of a run.
+                "PYTHONPYCACHEPREFIX": os.path.join(os.environ["TEST_TMPDIR"], "bytecode"),
                 # Otherwise it is below the account's home, not `HOME`.
                 "ANSIBLE_REMOTE_TEMP": f"{root}/tmp",
                 "ANSIBLE_PIPELINING": "True",

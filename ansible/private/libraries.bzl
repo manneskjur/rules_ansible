@@ -16,12 +16,12 @@ def python_library(target):
       target: the target.
 
     Returns:
-      A struct of depsets: `imports`, `sources`, `wheels`, `virtual_dependencies` and `virtual_resolutions`.
+      A struct of depsets: `imports`, `transitive_sources`, `virtual_dependencies`, `virtual_resolutions` and `wheels`.
     """
     info = target[PyInfo] if PyInfo in target else target[RulesPythonInfo]
     return struct(
         imports = info.imports,
-        sources = info.transitive_sources,
+        transitive_sources = info.transitive_sources,
         virtual_dependencies = getattr(info, "virtual_dependencies", depset()),
         virtual_resolutions = getattr(info, "virtual_resolutions", depset()),
         wheels = target[PyWheelsInfo].wheels if PyWheelsInfo in target else depset(),
@@ -37,7 +37,7 @@ def merge_libraries(libraries):
       A list of providers.
     """
     imports = depset(transitive = [library.imports for library in libraries])
-    sources = depset(transitive = [library.sources for library in libraries], order = "postorder")
+    sources = depset(transitive = [library.transitive_sources for library in libraries], order = "postorder")
     return [
         PyInfo(
             imports = imports,
@@ -64,6 +64,6 @@ def python_files(targets):
       A list of depset of File.
     """
     return [target[DefaultInfo].default_runfiles.files for target in targets] + [
-        python_library(target).sources
+        python_library(target).transitive_sources
         for target in targets
     ]

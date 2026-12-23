@@ -182,6 +182,8 @@ A role can come from another Bazel module, as `@other//roles/web`. It is checked
 
 This is the only way to make a library importable. In `data`, or in the `srcs` of a test, it is refused. A plain `.py` file there is staged, but don't count on importing it.
 
+A rule of your own can read them from the `python` of a target's `AnsibleInfo`, which [providers.bzl](ansible/providers.bzl) describes with its other fields. That provider is public: fields may be added, and the release notes say if one changes.
+
 Any rule that provides the `PyInfo` of [rules_py](https://github.com/aspect-build/rules_py) or rules_python works.
 
 ### What the check can't tell
@@ -262,6 +264,8 @@ use_repo(interpreters, "python_interpreters")
 
 register_toolchains("@python_interpreters//:all")
 ```
+
+The default packages have no build for Intel Macs, where cryptography has no wheel. Bring your own controller there. The checks work without one.
 
 If a version has no interpreter, or the default packages don't support it, Bazel says only `No matching toolchains found`.
 

@@ -46,7 +46,8 @@ with Workspace("graph") as workspace:
         ("linux", "aarch64", "glibc", "2.28", resolver, controller),
         ("linux", "x86_64", "glibc", "2.28", resolver, controller),
         ("macos", "aarch64", "libsystem", "14.0", resolver, controller),
-        ("macos", "x86_64", "libsystem", "14.0", resolver, controller),
+        # cryptography has no wheel for it.
+        ("macos", "x86_64", "libsystem", "14.0", resolver),
         ("windows", "x86_64", "msvc", "0.0", resolver),
     ):
         name = f"{system}_{cpu}"
