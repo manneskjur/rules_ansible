@@ -1,4 +1,5 @@
 load("@rules_python//python:defs.bzl", "py_library", "py_test")
+load("//ansible/private:run.bzl", "NOT_WINDOWS")  # buildifier: disable=bzl-visibility
 
 exports_files(
     ["main.py"],
@@ -23,6 +24,7 @@ py_test(
     name = "tree_test",
     srcs = ["tree_test.py"],
     legacy_create_init = 0,
+    target_compatible_with = NOT_WINDOWS,
     deps = [":launcher"],
 )
 
@@ -30,5 +32,6 @@ py_test(
     name = "programs_test",
     srcs = ["programs_test.py"],
     legacy_create_init = 0,
+    target_compatible_with = NOT_WINDOWS,
     deps = [":launcher"],
 )
