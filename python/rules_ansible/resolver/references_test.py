@@ -163,6 +163,10 @@ class ReferencesTest(unittest.TestCase):
             "{{ role_path | regex_replace('$', '/files/x.sh') }}",
             "{{ [role_path] | product(['files/x.sh']) | map('join', '/') | first }}",
             "{{ (role_path ~ '/..') | custom }}",
+            "{{ ([role_path] + parts) | path_join }}",
+            "{{ ([role_path] + parts) | join('/') }}",
+            "{% set all = [role_path] + parts %}{{ all | join('/') }}",
+            "{{ (parts + [role_path]) | custom }}",
             "{% set a, b = role_path, 'x' %}{{ a }}/files/x.sh",
             "{% macro at(d) %}{{ d }}/files/x.sh{% endmacro %}{{ at(role_path) }}",
         )
@@ -175,6 +179,14 @@ class ReferencesTest(unittest.TestCase):
             "{{ here | default(role_path) }}": [],
             "{{ role_path | quote }}": [],
             "{{ role_path | length }}": [],
+            "{{ ['a', '--repo', role_path] + tools }}": [],
+            "{{ tools + ['a', '--repo', role_path] + more }}": [],
+            "{{ (['--repo', role_path] + tools) | join(' ') }}": [],
+            "{{ ['a', role_path ~ '/files/a'] + tools }}": ["|role_path|/files/a"],
+            "{{ (['a', role_path ~ '/files/a'] + tools) | join(' ') }}": ["|role_path|/files/a"],
+            "{{ ['a', role_path ~ '/files/a', '--repo', role_path] + tools }}": [
+                "|role_path|/files/a"
+            ],
             "{{ role_path is defined and role_path != x }}": [],
             "{% set d = role_path %}{{ d }}/files/a": ["|role_path|/files/a"],
             "{% set d %}{{ role_path }}{% endset %}{{ d }}/files/a": ["|role_path|/files/a"],

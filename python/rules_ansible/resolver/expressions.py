@@ -31,6 +31,7 @@ ENVIRONMENT = jinja2.Environment(extensions=["jinja2.ext.do", "jinja2.ext.loopco
 _SETTINGS = re.compile(r"^#jinja2:([^\n]*)\n")
 #: Filters whose result is no text that could hold a path.
 _NOT_TEXT = {"bool", "count", "length", "type_debug"}
+_BETWEEN_WORDS = (" ", "\n")
 #: An anchor without a path: at the end, or before something else than a name below it.
 _BARE = re.compile(f"{ANCHOR}[^{ANCHOR}]+{ANCHOR}(?!/*(?:\\.\\.?/+)*(?!\\.\\.?(?:/|$))[^/\\s])")
 #: Filters that change neither a path nor a list of them.
@@ -251,8 +252,8 @@ def _evaluate(node: nodes.Node, scope: Scope, seen: tuple[str, ...]) -> Iterator
         lefts = list(itertools.islice(_evaluate(node.left, scope, seen), LIMIT))
         rights = list(itertools.islice(_evaluate(node.right, scope, seen), LIMIT))
         for left, right in itertools.product(lefts, rights):
-            if isinstance(left, list) and isinstance(right, list):
-                yield left + right
+            if isinstance(left, list) or isinstance(right, list):
+                yield _added(left, right)
             elif isinstance(left, str) or isinstance(right, str):
                 yield _string(left) + _string(right)
             else:
@@ -281,6 +282,25 @@ class _Choices(list):
     """The alternatives of a literal dictionary's value."""
 
 
+class _Open(list):
+    """A list to which a run adds: UNKNOWN stands for any number of members."""
+
+    __hash__ = None
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _Open) and list.__eq__(self, other)
+
+    def __ne__(self, other: object) -> bool:
+        return not self == other
+
+
+def _added(left: Any, right: Any) -> Any:
+    """The sum of two values of which one is a list, so the other has to be one too."""
+    sides = [side if isinstance(side, list) else [UNKNOWN] for side in (left, right)]
+    is_open = any(not isinstance(side, list) or isinstance(side, _Open) for side in (left, right))
+    return (_Open if is_open else list)([*sides[0], *sides[1]])
+
+
 def _members(
     container: Any, keys: list[Any], scope: Scope, seen: tuple[str, ...], missing: bool = True
 ) -> Iterator[Any]:
@@ -288,6 +308,8 @@ def _members(
         yield UNKNOWN
         return
     items = container if isinstance(container, dict) else dict(enumerate(container))
+    if isinstance(container, _Open):
+        keys = [UNKNOWN]  # What a run adds can move every member.
     known = [key for key in keys if key is not UNKNOWN and not isinstance(key, (list, dict))]
     known = [key for key in known if not (isinstance(key, str) and WILD in key)]
     selected = list(items.values()) if len(known) < len(keys) else []
@@ -327,7 +349,17 @@ def _filter(node: nodes.Filter, scope: Scope, seen: tuple[str, ...]) -> Iterator
             yield value if isinstance(value, str) and " " not in value else UNKNOWN
     elif name == "path_join":
         for value in values:
-            yield "/".join(map(_string, value)) if isinstance(value, list) else UNKNOWN
+            is_known = isinstance(value, list) and not isinstance(value, _Open)
+            yield "/".join(map(_string, value)) if is_known else UNKNOWN
+    elif name == "join":
+        separator = node.args[0] if node.args else None
+        for value in values:
+            # Such a separator keeps the members apart as words, however many there are.
+            is_known = isinstance(separator, nodes.Const) and separator.value in _BETWEEN_WORDS
+            if is_known and isinstance(value, list):
+                yield separator.value.join(map(_string, value))
+            else:
+                yield UNKNOWN
     elif name == "dirname":
         for value in values:
             if not isinstance(value, str):
