@@ -178,6 +178,17 @@ Encrypted files are staged as they are. Nothing here decrypts them or needs a pa
 
 A role can come from another Bazel module, as `@other//roles/web`. It is checked like your own, its messages start with `external/other+/`, and an `ansible_test` finds it by its name. A reference of its own that you supply is `@other//roles/web:tasks/main.yml::{{ template }}`.
 
+### If you only test
+
+Ansible content has no build output, so you may only care about these checks when you run tests. They are Bazel validation actions, and `.bazelrc` can leave them out of builds:
+
+```
+build --norun_validations
+test --run_validations
+```
+
+`bazel build //...` then does nothing for this content, while `bazel test` still checks everything that it builds: `//...` all content, and a single test what that test depends on. Both lines are needed, because `test` takes over the options of `build`. They also apply to the validations of other rulesets. `bazel build --run_validations //...` runs the checks without the tests.
+
 ### Python libraries go in `deps`
 
 `deps` of an `ansible_role`, `ansible_playbook`, `ansible_tasks` or `ansible_config` are the Python libraries that it imports: in its plugins, in its modules, or in a program that a task starts with `{{ ansible_playbook_python }}`. For a library that only one test needs, use the test's `python_deps`. They are built for the controller's Python, whatever the project's own version is. An interpreter that you name yourself doesn't get them.
