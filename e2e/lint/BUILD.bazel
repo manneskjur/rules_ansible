@@ -1,0 +1,135 @@
+load(
+    "@rules_ansible//ansible:defs.bzl",
+    "ansible_config",
+    "ansible_inventory",
+    "ansible_lint_config",
+    "ansible_lint_test",
+    "ansible_playbook",
+    "ansible_tasks",
+    "ansible_test",
+)
+
+ansible_config(
+    name = "config",
+    src = "ansible.cfg",
+)
+
+ansible_lint_config(
+    name = "lint_config",
+    src = ".ansible-lint",
+    config = ":config",
+    data = [".yamllint"] + glob(["lint_rules/*.py"]),
+    visibility = ["//visibility:public"],
+    deps = ["//lib:loud"],
+)
+
+ansible_playbook(
+    name = "site",
+    srcs = ["site.yml"],
+    edges = {"site.yml": ["//roles/app"]},
+    vars = glob(["group_vars/**"]),
+    visibility = ["//visibility:public"],
+)
+
+ansible_playbook(
+    name = "database",
+    srcs = ["database.yml"],
+    edges = {"database.yml": [
+        "//roles/app_db",
+        ":prepare.prepare.yml",
+        ":steps.helpers/my_playbook_steps.yml",
+        ":steps.includes/templates/steps.yml",
+        ":site",
+    ]},
+)
+
+ansible_tasks(
+    name = "shared",
+    srcs = ["shared/tasks/announce.yml"],
+    visibility = ["//visibility:public"],
+)
+
+# Its file is above the role that it runs, and only the playbook that includes
+# it tells ansible-lint that it holds tasks.
+ansible_tasks(
+    name = "prepare",
+    srcs = ["prepare.yml"],
+    edges = {"prepare.yml": ["//roles/app_db"]},
+    roles_path = ["roles"],
+)
+
+# ansible-lint would take one for a playbook, and the other for text.
+ansible_tasks(
+    name = "steps",
+    srcs = [
+        "helpers/my_playbook_steps.yml",
+        "includes/templates/steps.yml",
+    ],
+)
+
+ansible_inventory(
+    name = "inventory",
+    srcs = ["inventory/hosts.yml"],
+    vars = glob(["inventory/group_vars/**"]),
+)
+
+[
+    ansible_lint_test(
+        name = target + "_lint_test",
+        config = ":lint_config",
+        target = target,
+    )
+    for target in [
+        "database",
+        "inventory",
+        "lint_config",
+        "prepare",
+        "shared",
+        "site",
+        "steps",
+    ]
+]
+
+ansible_lint_test(
+    name = "hooks_lint_test",
+    config = ":lint_config",
+    target = ".pre-commit-config.yaml",
+)
+
+ansible_lint_test(
+    name = "requirements_lint_test",
+    config = ":lint_config",
+    target = "requirements.yml",
+)
+
+# One run on all that ansible-lint finds by itself, which lint_check.py compares with the tests above.
+ansible_test(
+    name = "everything_test",
+    srcs = [
+        ".ansible-lint",
+        ".pre-commit-config.yaml",
+        ".yamllint",
+        "requirements.yml",
+    ] + glob(["lint_rules/*.py"]),
+    args = [
+        "--offline",
+        # By itself, ansible-lint misjudges what these hold.
+        "--exclude=helpers/",
+        "--exclude=includes/",
+        "--exclude=roles/app/tasks/templates/",
+    ],
+    config = ":config",
+    python_deps = ["//lib:loud"],
+    tool = "ansible-lint",
+    deps = [
+        ":database",
+        ":inventory",
+        ":prepare",
+        ":shared",
+        ":site",
+        ":steps",
+        "//roles/app:app.all",
+        "//roles/app_db:app_db.all",
+        "//roles/base:base.all",
+    ],
+)

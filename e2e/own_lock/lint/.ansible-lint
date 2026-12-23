@@ -1,0 +1,16 @@
+---
+# lint_check.py checks that each of these takes effect.
+profile: shared
+rulesdir:
+  - rules/
+use_default_rules: true
+enable_list:
+  - no-shouting
+skip_list:
+  - no-changed-when
+warn_list:
+  - command-instead-of-module
+exclude_paths:
+  - tasks/excluded.yml
+kinds:
+  - vars: "**/settings/*.yml"

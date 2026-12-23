@@ -49,6 +49,15 @@ class Workspace:
         assert old in text, f"{path} does not contain {old!r}"
         file.write_text(text.replace(old, new))
 
+    def files(self, *patterns: str) -> set[str]:
+        """The files with such names, apart from what Bazel links to."""
+        found = (
+            path.relative_to(self.root)
+            for name in patterns
+            for path in self.root.glob(f"**/{name}")
+        )
+        return {path.as_posix() for path in found if not path.parts[0].startswith("bazel-")}
+
     def test(self, *arguments: str) -> tuple[set[str], set[str]]:
         """Run tests that must pass. Return those that ran and those that were cached."""
         events = self.root.parent / "events.json"

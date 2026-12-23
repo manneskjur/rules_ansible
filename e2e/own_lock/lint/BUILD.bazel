@@ -1,0 +1,65 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_lint_config", "ansible_lint_test", "ansible_playbook", "ansible_tasks", "ansible_test")
+
+# A project whose .ansible-lint has every kind of setting. lint_check.py compares
+# what the tests report with one run on all of it, here and with the default
+# ansible-lint.
+ansible_lint_config(
+    name = "lint_config",
+    src = ".ansible-lint",
+    data = ["rules/no_shouting.py"],
+)
+
+ansible_tasks(
+    name = "calm",
+    srcs = [
+        "tasks/calm.yml",
+        "tasks/excluded.yml",
+    ],
+)
+
+ansible_tasks(
+    name = "loud",
+    srcs = ["tasks/loud.yml"],
+)
+
+ansible_playbook(
+    name = "site",
+    srcs = ["site.yml"],
+    vars = ["settings/names.yml"],
+)
+
+ansible_lint_test(
+    name = "calm_lint_test",
+    config = ":lint_config",
+    target = ":calm",
+)
+
+# These have to fail.
+[
+    ansible_lint_test(
+        name = target + "_lint_test",
+        config = ":lint_config",
+        tags = ["manual"],
+        target = target,
+    )
+    for target in [
+        "loud",
+        "site",
+    ]
+]
+
+ansible_test(
+    name = "together_test",
+    srcs = [
+        ".ansible-lint",
+        "rules/no_shouting.py",
+    ],
+    args = ["--offline"],
+    tags = ["manual"],
+    tool = "ansible-lint",
+    deps = [
+        ":calm",
+        ":loud",
+        ":site",
+    ],
+)

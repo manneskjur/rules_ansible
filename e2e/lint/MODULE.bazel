@@ -1,0 +1,12 @@
+"""Roles and playbooks that ansible-lint checks one by one, each with what it reaches."""
+
+module(name = "e2e_lint")
+
+bazel_dep(name = "rules_ansible")
+local_path_override(
+    module_name = "rules_ansible",
+    path = "../..",
+)
+
+bazel_dep(name = "platforms", version = "1.1.0")
+bazel_dep(name = "rules_py", version = "2.0.0-rc1")

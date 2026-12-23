@@ -1,0 +1,4 @@
+---
+- name: SHOUTED IN AN EXCLUDED FILE
+  ansible.builtin.debug:
+    msg: Loud

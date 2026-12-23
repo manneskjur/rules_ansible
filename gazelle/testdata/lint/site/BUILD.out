@@ -1,0 +1,84 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_inventory", "ansible_lint_test", "ansible_playbook", "ansible_tasks")
+
+# The name of a test is taken.
+genrule(
+    name = "site_lint_test",
+    outs = ["report.txt"],
+    cmd = "touch $@",
+)
+
+# Its configuration changes, and nothing else.
+ansible_lint_test(
+    name = "lint_named",
+    size = "small",
+    args = ["--strict"],
+    config = "//:lint_config",
+    tags = ["manual"],
+    target = "named",
+)
+
+ansible_lint_test(
+    name = "kept_lint_test",
+    config = "//old:lint_config",  # keep
+    target = "//site:kept",
+)
+
+ansible_playbook(
+    name = "kept",
+    srcs = ["kept.yml"],
+    edges = {
+        "kept.yml": [":shared.tasks/wait.yml"],
+    },
+    visibility = ["//visibility:public"],
+)
+
+ansible_playbook(
+    name = "named",
+    srcs = ["named.yml"],
+    edges = {
+        "named.yml": [":shared.tasks/wait.yml"],
+    },
+    visibility = ["//visibility:public"],
+)
+
+ansible_playbook(
+    name = "site",
+    srcs = ["site.yml"],
+    edges = {
+        "site.yml": [":shared.tasks/wait.yml"],
+    },
+    visibility = ["//visibility:public"],
+)
+
+ansible_tasks(
+    name = "shared",
+    srcs = ["tasks/wait.yml"],
+    anchors = {
+        "playbook_dir": "site",
+    },
+    visibility = ["//visibility:public"],
+)
+
+ansible_inventory(
+    name = "hosts",
+    srcs = ["hosts"],
+    visibility = ["//visibility:public"],
+)
+
+ansible_lint_test(
+    name = "site_lint_test_2",
+    config = "//:lint_config",
+    target = ":site",
+)
+
+ansible_lint_test(
+    name = "shared_lint_test",
+    config = "//:lint_config",
+    target = ":shared",
+)
+
+ansible_lint_test(
+    name = "hosts_lint_test",
+    config = "//:lint_config",
+    target = ":hosts",
+)

@@ -45,12 +45,13 @@ _SupplyInfo = provider(
     },
 )
 
-def merge_ansible_infos(infos, files = [], executables = [], python = [], readers = [], roles = [], roots = [], unmet = []):
+def merge_ansible_infos(infos, files = [], checks = [], executables = [], python = [], readers = [], roles = [], roots = [], unmet = []):
     """The AnsibleInfo of `infos` with more content of its own.
 
     Args:
       infos: AnsibleInfo providers.
       files: Files to add.
+      checks: outputs of the actions that check the edges of `files`.
       executables: the members of `files` to stage with mode 0755.
       python: Python libraries, as targets, that the content imports.
       readers: struct(key, file, anchors) for each member of `unmet`.
@@ -67,6 +68,7 @@ def merge_ansible_infos(infos, files = [], executables = [], python = [], reader
             keys[key] = None
     return AnsibleInfo(
         files = depset(files, transitive = [i.files for i in infos]),
+        checks = depset(checks, transitive = [i.checks for i in infos]),
         executables = depset(executables, transitive = [i.executables for i in infos]),
         collections = depset(transitive = [i.collections for i in infos]),
         python = depset([python_library(target) for target in python], transitive = [i.python for i in infos]),
@@ -130,6 +132,7 @@ def supply(ctx, info, supplies, anchors = []):
     ]
     return AnsibleInfo(
         files = merged.files,
+        checks = merged.checks,
         executables = merged.executables,
         collections = merged.collections,
         python = merged.python,
@@ -418,6 +421,8 @@ def _content_impl(ctx):
     info, checked = supply(ctx, info, ctx.attr.supplies, unit.anchors.keys())
     if ctx.attr.complete:
         require_met(ctx.label, info)
+    checked = [_check(ctx)] + checked
+    info = merge_ansible_infos([info], checks = checked)
     collections = [t[AnsibleCollectionInfo] for t in ctx.attr.reads if AnsibleCollectionInfo in t]
     entries = {staged_path(file): True for file in ctx.files.entries}
     return [
@@ -441,7 +446,7 @@ def _content_impl(ctx):
             names = depset(transitive = [c.names for c in collections]),
         ),
         DefaultInfo(files = depset(ctx.files.entries), runfiles = ctx.runfiles(transitive_files = depset(transitive = [info.files, info.runfiles, info.tools]))),
-        OutputGroupInfo(_validation = depset([_check(ctx)] + checked)),
+        OutputGroupInfo(_validation = depset(checked)),
     ]
 
 _content = rule(

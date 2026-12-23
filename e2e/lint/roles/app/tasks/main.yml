@@ -1,0 +1,7 @@
+---
+- name: Set up the database
+  ansible.builtin.import_role:
+    name: app_db
+
+- name: Finish
+  ansible.builtin.include_tasks: finish.yml

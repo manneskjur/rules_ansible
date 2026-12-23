@@ -1,0 +1,11 @@
+---
+- name: Break a rule that is skipped
+  ansible.builtin.command: /bin/echo changed
+
+- name: Break a rule that only warns
+  ansible.builtin.command: git status
+  changed_when: false
+
+- name: Break a rule of a stricter profile
+  debug:
+    msg: Without its full name

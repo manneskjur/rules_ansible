@@ -1,4 +1,4 @@
-load("@rules_ansible//ansible:defs.bzl", "ansible_role")
+load("@rules_ansible//ansible:defs.bzl", "ansible_lint_test", "ansible_role")
 
 ansible_role(
     name = "web",
@@ -17,4 +17,10 @@ ansible_role(
         "templates/page.html.j2": ["templates/header.html.j2"],
     },
     visibility = ["//visibility:public"],
+)
+
+ansible_lint_test(
+    name = "web_lint_test",
+    config = "//deploy:lint_config",
+    target = ":web.all",
 )

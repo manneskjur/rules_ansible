@@ -26,6 +26,9 @@ const (
 	inventoryKind  = "ansible_inventory"
 	collectionKind = "ansible_collection"
 	configKind     = "ansible_config"
+	lintKind       = "ansible_lint_test"
+	// lintConfigKind is written by hand.
+	lintConfigKind = "ansible_lint_config"
 )
 
 type ansibleLang struct {
@@ -137,6 +140,10 @@ func (*ansibleLang) Kinds() map[string]rule.KindInfo {
 			MergeableAttrs: set("src"),
 			ResolveAttrs:   set("deps", "plugins"),
 		},
+		lintKind: {
+			NonEmptyAttrs:  set("target"),
+			MergeableAttrs: set("config"),
+		},
 	}
 }
 
@@ -152,7 +159,7 @@ func (*ansibleLang) ApparentLoads(apparentName func(string) string) []rule.LoadI
 	return []rule.LoadInfo{{
 		Name: "@" + repo + "//ansible:defs.bzl",
 		Symbols: []string{
-			collectionKind, configKind, inventoryKind, playbookKind, roleKind, tasksKind,
+			collectionKind, configKind, inventoryKind, lintKind, playbookKind, roleKind, tasksKind,
 		},
 	}}
 }

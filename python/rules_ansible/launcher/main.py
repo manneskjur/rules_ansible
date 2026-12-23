@@ -17,18 +17,18 @@ from pathlib import Path
 
 from python.runfiles import Runfiles
 
-from rules_ansible.launcher import programs
-from rules_ansible.launcher.tree import Tree
+from rules_ansible.launcher import lint, programs
+from rules_ansible.launcher.tree import Modes, Tree
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--tool", required=True, choices=sorted(programs.PROGRAMS))
     parser.add_argument("--tree", required=True)
-    parser.add_argument("--mode", required=True, choices=("run", "test"))
+    parser.add_argument("--mode", required=True, choices=("run", "test", "lint"))
     parser.add_argument("--config")
     parser.add_argument("--directory", default="")
-    parser.add_argument("--any-modes", action="store_true")
+    parser.add_argument("--modes", choices=[one.name for one in Modes], default="NONE")
     split = sys.argv.index("--")
     options = parser.parse_args(sys.argv[1:split])
     arguments = sys.argv[split + 1 :]
@@ -46,7 +46,7 @@ def main() -> None:
     imports = [str(runfiles.Rlocation(path)) for path in tree.imports]
     sys.path += [path for path in imports if path not in sys.path and os.path.isdir(path)]
     collections = [find(path) for path in tree.collections]
-    if options.mode == "test":
+    if options.mode != "run":
         _test(options, tree, find, collections, arguments)
     elif tree.roots:
         sys.exit(
@@ -77,13 +77,16 @@ def _test(options, tree: Tree, find, collections: list[Path], arguments: list[st
     programs.require_supported_version()
     scratch = Path(tempfile.mkdtemp(prefix="ansible-", dir=os.environ.get("TEST_TMPDIR")))
     stage = scratch / "workspace"
-    if not tree.stage(find, stage):
-        message = f"{scratch} does not keep file modes"
-        if not options.any_modes:
-            sys.exit(f"{message}. If this test doesn't need them, set `require_modes = False`")
+    kept = tree.stage(find, stage)
+    if kept < Modes.ALL and options.mode == "test":
+        what = "keeps only whether a file is executable, not the rest of its mode"
+        message = f"{scratch} {what if kept else 'does not keep which files are executable'}"
+        if kept < Modes[options.modes]:
+            sys.exit(f"{message}. If this test doesn't need that, set `require_modes = False`")
         print(f"rules_ansible: {message}", file=sys.stderr)
     if any(root.startswith("ansible_collections/") for root in tree.roots.values()):
         collections = [stage, *collections]
+    options.config = options.config or tree.config
     config = stage / tree.staged_path(options.config) if options.config else None
     programs.use_private_python(scratch / "python", LIBRARY)
     interpreter, reason = programs.choose_interpreter(os.environ, config)
@@ -98,6 +101,8 @@ def _test(options, tree: Tree, find, collections: list[Path], arguments: list[st
         os.environ["ANSIBLE_CONFIG"] = str(config)
     _add_programs(scratch)
     programs.ensure_utf8(os.environ)
+    if options.mode == "lint":
+        lint.run(tree, stage, arguments)
     directory = stage / options.directory
     directory.mkdir(parents=True, exist_ok=True)
     os.chdir(directory)

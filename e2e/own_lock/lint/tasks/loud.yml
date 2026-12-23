@@ -1,0 +1,4 @@
+---
+- name: SHOUTED
+  ansible.builtin.debug:
+    msg: Loud

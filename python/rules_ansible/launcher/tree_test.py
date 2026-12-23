@@ -3,8 +3,9 @@ import stat
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from rules_ansible.launcher.tree import Tree, TreeError
+from rules_ansible.launcher.tree import Modes, Tree, TreeError
 
 
 def mode(path: Path) -> int:
@@ -31,7 +32,7 @@ class TreeTest(unittest.TestCase):
 
     def stage(self, tree: Tree) -> Path:
         destination = self.root / "stage"
-        self.assertTrue(tree.stage((self.root / "runfiles").joinpath, destination))
+        self.assertIs(tree.stage((self.root / "runfiles").joinpath, destination), Modes.ALL)
         return destination
 
     def test_modes_ignore_the_source_and_the_umask(self):
@@ -46,6 +47,20 @@ class TreeTest(unittest.TestCase):
                 self.assertEqual(mode(stage / "run.sh"), 0o755)
                 self.assertEqual(mode(stage / "roles/a"), 0o755)
                 self.assertEqual(mode(stage), 0o755)
+
+    def test_what_the_file_system_keeps_of_the_modes(self):
+        chmod = Path.chmod
+        tree = self.tree("file\tmain/a", "file\tmain/run.sh", "executable\tmain/run.sh")
+        for changed, kept in [
+            (lambda mode: 0o777 if mode & 0o111 else 0o666, Modes.EXECUTABLE),
+            (lambda mode: 0o777, Modes.NONE),
+            (lambda mode: 0o755 if mode & 0o111 else 0o644, Modes.ALL),
+        ]:
+            with mock.patch.object(
+                Path, "chmod", lambda path, mode, by=changed: chmod(path, by(mode))
+            ):
+                found = tree.stage((self.root / "runfiles").joinpath, self.root / kept.name)
+            self.assertIs(found, kept)
 
     def test_staging_twice_replaces_files(self):
         tree = self.tree("file\tmain/a")

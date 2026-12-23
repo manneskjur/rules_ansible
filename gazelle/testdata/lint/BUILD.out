@@ -1,0 +1,15 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_lint_config", "ansible_lint_test")
+
+# gazelle:ansible_lint_config :lint_config
+
+ansible_lint_config(
+    name = "lint_config",
+    src = ".ansible-lint",
+    visibility = ["//visibility:public"],
+)
+
+ansible_lint_test(
+    name = "lint_config_lint_test",
+    config = ":lint_config",
+    target = ":lint_config",
+)

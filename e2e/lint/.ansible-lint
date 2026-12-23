@@ -1,0 +1,9 @@
+---
+profile: production
+use_default_rules: true
+rulesdir:
+  - lint_rules/
+enable_list:
+  - no-shouting
+exclude_paths:
+  - group_vars/vault.yml

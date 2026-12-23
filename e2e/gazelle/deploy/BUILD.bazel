@@ -1,4 +1,13 @@
-load("@rules_ansible//ansible:defs.bzl", "ansible_config", "ansible_inventory", "ansible_playbook", "ansible_tasks", "ansible_test")
+load("@rules_ansible//ansible:defs.bzl", "ansible_config", "ansible_inventory", "ansible_lint_config", "ansible_lint_test", "ansible_playbook", "ansible_tasks", "ansible_test")
+
+# gazelle:ansible_lint_config :lint_config
+
+ansible_lint_config(
+    name = "lint_config",
+    src = ".ansible-lint",
+    config = ":config",
+    visibility = ["//visibility:public"],
+)
 
 # The Ansible extension describes the plugins, modules and programs here.
 # gazelle:python_extension disabled
@@ -76,4 +85,34 @@ ansible_inventory(
     srcs = ["inventories/dev/hosts.yml"],
     vars = glob(["inventories/dev/group_vars/**"]),
     visibility = ["//visibility:public"],
+)
+
+ansible_lint_test(
+    name = "other_lint_test",
+    config = ":lint_config",
+    target = ":other",
+)
+
+ansible_lint_test(
+    name = "site_lint_test",
+    config = ":lint_config",
+    target = ":site",
+)
+
+ansible_lint_test(
+    name = "shared_lint_test",
+    config = ":lint_config",
+    target = ":shared",
+)
+
+ansible_lint_test(
+    name = "inventories_dev_lint_test",
+    config = ":lint_config",
+    target = ":inventories_dev",
+)
+
+ansible_lint_test(
+    name = "lint_config_lint_test",
+    config = ":lint_config",
+    target = ":lint_config",
 )

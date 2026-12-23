@@ -1,0 +1,5 @@
+- name: named
+  hosts: web
+  tasks:
+    - name: Wait
+      ansible.builtin.include_tasks: tasks/wait.yml

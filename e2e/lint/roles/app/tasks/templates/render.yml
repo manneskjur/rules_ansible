@@ -1,0 +1,4 @@
+---
+- name: Say that a template would follow
+  ansible.builtin.debug:
+    msg: Rendering

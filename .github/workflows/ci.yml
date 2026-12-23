@@ -50,6 +50,10 @@ jobs:
         run: bazel test //...
         working-directory: e2e/graph
 
+      - name: Test the lint tests
+        run: bazel test //...
+        working-directory: e2e/lint
+
       - name: Test a project with an older Python
         run: bazel test //...
         working-directory: e2e/older_python
@@ -66,6 +70,9 @@ jobs:
 
       - name: Test failures and caching of the graph
         run: python3 e2e/graph_check.py
+
+      - name: Test what the lint tests find and refuse
+        run: python3 e2e/lint_check.py
 
   gazelle:
     name: Gazelle, ${{ matrix.os }}
@@ -143,6 +150,10 @@ jobs:
       - name: Test the dependency graph
         run: bazel test //...
         working-directory: e2e/graph
+
+      - name: Test the lint tests
+        run: bazel test //...
+        working-directory: e2e/lint
 
       - name: Test Mitogen
         run: bazel test //...
