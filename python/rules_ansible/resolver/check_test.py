@@ -25,6 +25,12 @@ class CheckTest(unittest.TestCase):
         checker = Checker(specification, extracts, {one.name: one for one in indexes})
         return checker.check()
 
+    def test_the_same_file_can_have_other_anchors(self):
+        """A worker keeps what it extracted, and two targets can both read a file."""
+        text = b"path: '{{ here }}/files/x'"
+        found = [extract("a.yml", text, anchors).read_as("vars") for anchors in ((), ("here",), ())]
+        self.assertEqual([len(one.references) for one in found], [0, 1, 0])
+
     def test_declared_edges_pass(self):
         files = {
             "roles/a/tasks/main.yml": "- include_tasks: b.yml\n- template: {src: c.j2, dest: /c}",

@@ -35,7 +35,7 @@ def _check(marker: str, specification: str, *inputs: str) -> None:
     files = extract.Files(
         {
             path: (Path(source), anchors)
-            for (path, anchors), source in zip(names.items(), inputs, strict=False)
+            for (path, anchors), source in zip(names.items(), inputs[: len(names)], strict=True)
         }
     )
     indexes = {one.name: one for one in map(index.Index.load, map(Path, inputs[len(names) :]))}

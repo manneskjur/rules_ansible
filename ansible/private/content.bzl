@@ -418,7 +418,6 @@ def _content_impl(ctx):
         require_met(ctx.label, info)
     collections = [t[AnsibleCollectionInfo] for t in ctx.attr.reads if AnsibleCollectionInfo in t]
     entries = {staged_path(file): True for file in ctx.files.entries}
-    asks_caller = {join(root, ctx.label.package, file): True for file in unmet.values()}
     return [
         info,
         AnsibleEntryInfo(
@@ -432,7 +431,7 @@ def _content_impl(ctx):
             read = [
                 file
                 for file in ctx.files.entries
-                if _is_structured(file.short_path) or staged_path(file) in asks_caller
+                if _is_structured(file.short_path)
             ],
         ),
         AnsibleCollectionInfo(
