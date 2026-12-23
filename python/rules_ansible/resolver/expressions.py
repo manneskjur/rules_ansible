@@ -283,7 +283,14 @@ class _Choices(list):
 
 
 class _Open(list):
-    """A list to which a run adds: UNKNOWN stands for any number of members."""
+    """A list to which a run adds: UNKNOWN stands for any number of members.
+
+    `known` is the list if the run adds none.
+    """
+
+    def __init__(self, members: list[Any], known: list[Any]):
+        super().__init__(members)
+        self.known = known
 
     __hash__ = None
 
@@ -297,8 +304,13 @@ class _Open(list):
 def _added(left: Any, right: Any) -> Any:
     """The sum of two values of which one is a list, so the other has to be one too."""
     sides = [side if isinstance(side, list) else [UNKNOWN] for side in (left, right)]
-    is_open = any(not isinstance(side, list) or isinstance(side, _Open) for side in (left, right))
-    return (_Open if is_open else list)([*sides[0], *sides[1]])
+    members = [*sides[0], *sides[1]]
+    if not any(side is UNKNOWN or isinstance(side, _Open) for side in (left, right)):
+        return members
+    known: list[Any] = []
+    for side in (left, right):
+        known += side.known if isinstance(side, _Open) else side if isinstance(side, list) else []
+    return _Open(members, known)
 
 
 def _members(
@@ -358,6 +370,8 @@ def _filter(node: nodes.Filter, scope: Scope, seen: tuple[str, ...]) -> Iterator
             is_known = isinstance(separator, nodes.Const) and separator.value in _BETWEEN_WORDS
             if is_known and isinstance(value, list):
                 yield separator.value.join(map(_string, value))
+                if isinstance(value, _Open):
+                    yield separator.value.join(map(_string, value.known))
             else:
                 yield UNKNOWN
     elif name == "dirname":

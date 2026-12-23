@@ -165,6 +165,8 @@ class ReferencesTest(unittest.TestCase):
             "{{ (role_path ~ '/..') | custom }}",
             "{{ ([role_path] + parts) | path_join }}",
             "{{ ([role_path] + parts) | join('/') }}",
+            # Ansible takes this backslash as it is, so nothing separates the members.
+            "{{ (['x', role_path] + tools) | join('\\n') }}/files/x.sh",
             "{% set all = [role_path] + parts %}{{ all | join('/') }}",
             "{{ (parts + [role_path]) | custom }}",
             "{% set a, b = role_path, 'x' %}{{ a }}/files/x.sh",
@@ -184,6 +186,12 @@ class ReferencesTest(unittest.TestCase):
             "{{ (['--repo', role_path] + tools) | join(' ') }}": [],
             "{{ ['a', role_path ~ '/files/a'] + tools }}": ["|role_path|/files/a"],
             "{{ (['a', role_path ~ '/files/a'] + tools) | join(' ') }}": ["|role_path|/files/a"],
+            # The unknown list can be empty.
+            "{{ (['x', role_path] + tools) | join(' ') }}/files/a": ["|role_path|/files/a"],
+            "{{ (['x', role_path] + tools) | join(' ') ~ '/files/a' }}": ["|role_path|/files/a"],
+            "{{ (['x', role_path] + tools) | join('\n') }}/files/a": ["|role_path|/files/a"],
+            "{{ (['x', role_path] + tools + more) | join(' ') }}/files/a": ["|role_path|/files/a"],
+            "{{ (['x', role_path, y] + tools) | join(' ') }}/files/a": [],
             "{{ ['a', role_path ~ '/files/a', '--repo', role_path] + tools }}": [
                 "|role_path|/files/a"
             ],
