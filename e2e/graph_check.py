@@ -160,6 +160,22 @@ with Workspace("graph") as workspace:
         "//roles/render:tasks/main.yml::{{ render_template }}",
         "Name them in `supplies`",
     )
+    # The settings in the README leave the checks to `bazel test`.
+    settings, edges = workspace.root / ".bazelrc", workspace.root / WEB_BUILD
+    before = settings.read_text(), edges.read_text()
+    try:
+        workspace.replace(WEB_BUILD, '            "templates/web.conf.j2",\n', "")
+        message = "reads roles/web/templates/web.conf.j2, which is not in its `edges`"
+        assert message in workspace.fails("build", "//...")
+        with settings.open("a") as file:
+            file.write("\nbuild --norun_validations\ntest --run_validations\n")
+        completed = workspace.bazel("build", "//...")
+        assert completed.returncode == 0, completed.stderr
+        assert message in workspace.fails("test", WEB)
+    finally:
+        settings.write_text(before[0])
+        edges.write_text(before[1])
+
     # A role that really needs itself: listen.yml would run register.yml, which runs it.
     refuses(
         "roles/db/BUILD.bazel",
