@@ -5,13 +5,8 @@ load("@rules_python//python/api:api.bzl", "py_common")
 load("//ansible:providers.bzl", "AnsibleInfo")
 load(":content.bzl", "infos_and_files", "merge_ansible_infos", "require_met", "supply", "supply_targets")
 
-def _runfile(file):
-    # The path below the runfiles root: `<repository>/<path>`, or `/<path>` for
-    # the main repository, whose directory name the launcher knows.
-    return file.short_path[3:] if file.short_path.startswith("../") else "/" + file.short_path
-
-def _collections_directory(file):
-    return _runfile(file).partition("/ansible_collections/")[0]
+def _runfile(file, workspace):
+    return file.short_path[3:] if file.short_path.startswith("../") else workspace + "/" + file.short_path
 
 def _root(root):
     return "%s\t%s" % root
@@ -26,11 +21,20 @@ def _ansible_tree_impl(ctx):
     )
     info = supply(info, ctx.attr.supplies)
     require_met(ctx.label, info)
+    workspace = ctx.workspace_name
+
+    def runfile(file):
+        return _runfile(file, workspace)
+
+    def collections_directory(file):
+        return _runfile(file, workspace).partition("/ansible_collections/")[0]
+
     lines = ctx.actions.args()
     lines.set_param_file_format("multiline")
-    lines.add_all(info.files, map_each = _runfile, format_each = "file\t%s")
-    lines.add_all(info.executables, map_each = _runfile, format_each = "executable\t%s")
-    lines.add_all(info.collections, map_each = _collections_directory, format_each = "collections\t%s", uniquify = True)
+    lines.add(workspace, format = "workspace\t%s")
+    lines.add_all(info.files, map_each = runfile, format_each = "file\t%s", allow_closure = True)
+    lines.add_all(info.executables, map_each = runfile, format_each = "executable\t%s", allow_closure = True)
+    lines.add_all(info.collections, map_each = collections_directory, format_each = "collections\t%s", uniquify = True, allow_closure = True)
     lines.add_all(info.roots, map_each = _root, format_each = "root\t%s")
     manifest = ctx.actions.declare_file(ctx.label.name + ".tree")
     ctx.actions.write(manifest, lines)

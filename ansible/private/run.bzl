@@ -1,6 +1,7 @@
 """Targets that run an Ansible program."""
 
 load("@bazel_skylib//lib:shell.bzl", "shell")
+load("@rules_ansible_settings//:settings.bzl", "PYTHON_VERSION")
 load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load(":tree.bzl", "ansible_tree")
 
@@ -34,7 +35,7 @@ def _program(rule, name, tool, deps, srcs, executables, config, supplies, option
     )
     tree = ":%s.files" % name
     if config:
-        options = options + ["--config=$(rootpath %s)" % config]
+        options = options + ["--config=$(rlocationpath %s)" % config]
     rule(
         name = name,
         srcs = [_MAIN],
@@ -47,12 +48,13 @@ def _program(rule, name, tool, deps, srcs, executables, config, supplies, option
             Label("//ansible:current_lint" if tool == "ansible-lint" else "//ansible:current"),
         ] + kwargs.pop("python_deps", []),
         config_settings = HERMETIC_PYTHON,
+        python_version = PYTHON_VERSION,
         legacy_create_init = 0,
         target_compatible_with = kwargs.pop("target_compatible_with", []) + NOT_WINDOWS,
         **kwargs,
     )
 
-def ansible_binary(name, tool = "ansible-playbook", deps = [], srcs = [], executables = [], config = None, supplies = {}, args = [], **kwargs):
+def ansible_binary(name, tool = "ansible-playbook", deps = [], config = None, args = [], **kwargs):
     """A runnable Ansible program with its interpreter, packages and collections from Bazel.
 
     `bazel run` starts it in the directory it was called from, on the files
@@ -63,21 +65,19 @@ def ansible_binary(name, tool = "ansible-playbook", deps = [], srcs = [], execut
       name: the target's name.
       tool: the program, such as `ansible-playbook`, `ansible-galaxy` or `ansible-lint`.
       deps: Ansible targets, such as fetched collections.
-      srcs: more files the program needs.
-      executables: more files, staged with mode 0755.
       config: the `ansible_config` or `ansible.cfg` to use. Without one, Ansible searches for its own.
-      supplies: files for the unmet references of `deps`, as for `ansible_tree`.
       args: arguments put before those given to `bazel run`.
       **kwargs: other `py_binary` attributes, and `python_deps`, more Python libraries for the controller.
     """
-    _program(py_binary, name, tool, deps, srcs, executables, config, supplies, ["--mode=run"], args, kwargs)
+    _program(py_binary, name, tool, deps, [], [], config, {}, ["--mode=run"], args, kwargs)
 
-def ansible_test(name, args, tool = "ansible-playbook", deps = [], srcs = [], executables = [], config = None, supplies = {}, directory = None, require_modes = False, tags = [], **kwargs):
+def ansible_test(name, args, tool = "ansible-playbook", deps = [], srcs = [], executables = [], config = None, supplies = {}, directory = None, require_modes = True, tags = [], **kwargs):
     """Runs an Ansible program on a staged tree; it passes if the program succeeds.
 
     The program sees only the files declared here, staged with fixed modes, an
     empty home directory and the collections in `deps`. It uses no `ansible.cfg`
-    but `config`. Modules run under the toolchain's Python, unless the
+    but `config`, and none of the inventories, roles and plugins that Ansible
+    looks for in `/etc/ansible` and `/usr/share/ansible`. Modules run under the toolchain's Python, unless the
     inventory, a variable, `ANSIBLE_PYTHON_INTERPRETER` in `env` or a path in
     `config` names another. The network is blocked where Bazel's sandbox can.
 
@@ -91,7 +91,7 @@ def ansible_test(name, args, tool = "ansible-playbook", deps = [], srcs = [], ex
       config: the `ansible_config` or `ansible.cfg` to use.
       supplies: files for the unmet references of `deps`, as for `ansible_tree`.
       directory: the staged directory to start in, relative to the workspace. Defaults to this package.
-      require_modes: fail if the test's file system does not keep file modes, as on some remote workers.
+      require_modes: whether to fail if the test's file system does not keep file modes, as on some remote workers.
       tags: Bazel tags. Add `requires-network` to allow the network.
       **kwargs: other `py_test` attributes, and `python_deps`, more Python libraries for the controller.
     """
@@ -99,8 +99,8 @@ def ansible_test(name, args, tool = "ansible-playbook", deps = [], srcs = [], ex
         "--mode=test",
         "--directory=" + shell.quote(native.package_name() if directory == None else directory),
     ]
-    if require_modes:
-        options.append("--require-modes")
+    if not require_modes:
+        options.append("--any-modes")
     if "requires-network" not in tags and "block-network" not in tags:
         tags = tags + ["block-network"]
     kwargs["tags"] = tags

@@ -39,8 +39,8 @@ ansible_binary(
 
 In a test:
 
-- Files are staged with mode 0644, or 0755 if listed in `executables`. The checkout's modes, its owner and the umask don't matter. `require_modes = True` fails the test on a file system that can't keep modes.
-- The home directory is empty, and only the collections in `deps` exist. Without `config`, no `ansible.cfg` is read.
+- Files are staged with mode 0644, or 0755 if listed in `executables`. The checkout's modes, its owner and the umask don't matter. A file system that can't keep modes fails the test, unless it sets `require_modes = False`.
+- The home directory is empty, and only the collections in `deps` exist. Without `config`, no `ansible.cfg` is read. Inventories, roles and plugins in `/etc/ansible` and `/usr/share/ansible` are ignored.
 - Modules run under the toolchain's Python, because a remote worker may have none of its own. Inventory and play variables, `ANSIBLE_PYTHON_INTERPRETER` in `env`, and a path in `config` take precedence. The test log says which one was chosen.
 - The network is blocked where Bazel's sandbox can do so. The `requires-network` tag allows it.
 
@@ -171,11 +171,13 @@ use_repo(ansible, "ansible_collections")
 
 `requirements.yml` stays the source of the versions. The lock adds each archive's URL and SHA-256, dependencies included. Bazel's downloader fetches them, so your mirrors and repository cache apply. If `requirements.yml` changes and the lock doesn't, the build fails and prints the command to run.
 
-Only collections from a Galaxy server can be locked. Pass `--server` for one other than galaxy.ansible.com.
+Only collections from a Galaxy server can be locked. Pass `--server` for one other than galaxy.ansible.com, with version 3 of the API and no login. A `roles` section is refused.
+
+If other modules depend on yours, give `ansible.collections` a `name` of its own. Only the root module can use `ansible_collections`.
 
 ## Choose the controller
 
-The check of `edges` always uses its own Python 3.13 with PyYAML and Jinja. For everything else, by default you get ansible-core 2.22.1 and ansible-lint 26.11.1, on Python 3.13, 3.14 or 3.15. To use your own lock file, register a toolchain:
+The check of `edges` always uses its own Python 3.13 with PyYAML and Jinja. For everything else, by default you get ansible-core 2.22.1 and ansible-lint 26.11.1, on Python 3.13, whatever your project's own version is. To use your own lock file, register a toolchain, and name the Python that its packages are for:
 
 ```starlark
 # BUILD.bazel
@@ -192,11 +194,14 @@ ansible_toolchain(
 ```starlark
 # MODULE.bazel
 register_toolchains("//:ansible")
+
+controller = use_extension("@rules_ansible//ansible:extensions.bzl", "controller")
+controller.python(version = "3.12")
 ```
 
 The packages can be any targets with rules_python's `PyInfo`. Packages from aspect_rules_py have a different provider. Wrap them in its `py_library` and set `--@aspect_rules_py//py:emit_rules_python_providers`, as [e2e/own_lock](e2e/own_lock) does.
 
-`@rules_ansible//ansible:current` is the registered controller as a Python library, and `:current_lint` adds ansible-lint.
+`@rules_ansible//ansible:current` is the registered controller as a Python library, and `:current_lint` adds ansible-lint. A Python target of your own that uses them needs the same `python_version`.
 
 ## Develop
 
@@ -205,9 +210,19 @@ bazel test //...
 (cd e2e/toolchain && bazel test //...)
 (cd e2e/own_lock && bazel test //...)
 (cd e2e/graph && bazel test //...)
+(cd e2e/older_python && bazel test //...)
 python3 e2e/toolchain_check.py
 python3 e2e/graph_check.py
 ```
+
+To update the bundled packages, edit `requirements/requirements.in` and run:
+
+```shell
+cd requirements
+uv pip compile --universal --python-version 3.13 --generate-hashes --no-annotate --no-strip-markers --upgrade requirements.in -o lock.txt
+```
+
+Pushing a tag such as `v0.1.0` tests it and publishes the archive, with the version written into its `MODULE.bazel`. `.bcr/` has the templates for the Bazel Central Registry.
 
 `e2e/` holds one consumer module per feature. The `*_check.py` scripts edit a copy of one, and check what fails and what stays cached.
 

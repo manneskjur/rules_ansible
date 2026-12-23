@@ -1,0 +1,15 @@
+{
+  "homepage": "https://github.com/manneskjur/rules_ansible",
+  "maintainers": [
+    {
+      "name": "Rjvs",
+      "github": "Rjvs",
+      "github_user_id": 309378
+    }
+  ],
+  "repository": [
+    "github:manneskjur/rules_ansible"
+  ],
+  "versions": [],
+  "yanked_versions": {}
+}

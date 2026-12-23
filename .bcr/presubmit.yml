@@ -1,0 +1,13 @@
+bcr_test_module:
+  module_path: "e2e/toolchain"
+  matrix:
+    platform: ["debian13", "ubuntu2404", "macos"]
+    # The oldest line that MODULE.bazel accepts, and the one it is developed on.
+    bazel: [8.x, 9.x]
+  tasks:
+    run_test_module:
+      name: "Run test module"
+      platform: ${{ platform }}
+      bazel: ${{ bazel }}
+      test_targets:
+        - "//..."

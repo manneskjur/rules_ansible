@@ -33,6 +33,18 @@ class ProgramsTest(unittest.TestCase):
         environment = {"ANSIBLE_PYTHON_INTERPRETER": "auto"}
         self.assertIsNone(programs.choose_interpreter(environment, None)[0])
 
+    def test_host_paths_are_replaced_unless_something_sets_them(self):
+        private = programs.private_environment(self.root)
+        for name in ("ANSIBLE_INVENTORY", "ANSIBLE_ROLES_PATH", "ANSIBLE_LIBRARY"):
+            self.assertTrue(private[name].startswith(str(self.root)), private[name])
+        self.assertEqual(private["ANSIBLE_REMOTE_TEMP"], "${HOME}/.ansible/tmp")
+        config = self.config("[defaults]\nroles_path = roles\nremote_tmp = /var/tmp/x\n")
+        environ = {"ANSIBLE_LIBRARY": "modules"}
+        private = programs.private_environment(self.root, environ, config)
+        for name in ("ANSIBLE_ROLES_PATH", "ANSIBLE_LIBRARY", "ANSIBLE_REMOTE_TEMP"):
+            self.assertNotIn(name, private)
+        self.assertIn("ANSIBLE_INVENTORY", private)
+
     def test_no_collections_means_none_at_all(self):
         settings = programs.collections_environment([], self.root)
         self.assertEqual(settings["ANSIBLE_COLLECTIONS_PATH"], str(self.root))

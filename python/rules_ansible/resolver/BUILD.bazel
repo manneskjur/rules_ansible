@@ -1,5 +1,5 @@
 load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
-load("//ansible/private:run.bzl", "HERMETIC_PYTHON", "NOT_WINDOWS")  # buildifier: disable=bzl-visibility
+load("//ansible/private:run.bzl", "NOT_WINDOWS")  # buildifier: disable=bzl-visibility
 
 # It never imports Ansible, so it has its own interpreter and packages whatever
 # controller is registered, and it runs on Windows.
@@ -26,7 +26,6 @@ py_library(
 py_binary(
     name = "check",
     srcs = ["check.py"],
-    config_settings = HERMETIC_PYTHON,
     legacy_create_init = 0,
     python_version = PYTHON_VERSION,
     visibility = ["//visibility:public"],

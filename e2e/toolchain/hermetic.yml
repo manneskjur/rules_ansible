@@ -32,3 +32,19 @@
           - lookup('ansible.builtin.config', 'COLLECTIONS_PATHS') | reject('search', 'runfiles') | list == []
           - lookup('ansible.builtin.env', 'HOME') is search('ansible-')
           - "{'a': {'b': 1}} | ansible.utils.to_paths == {'a.b': 1}"
+
+    - name: Read every setting
+      ansible.builtin.command: ansible-config dump
+      register: settings
+      changed_when: false
+
+    - name: None of them names a place on the host
+      ansible.builtin.assert:
+        that:
+          - "'DEFAULT_ROLES_PATH' in settings.stdout"
+          - settings.stdout is not search('/etc/|/usr/share')
+
+    - name: Modules are copied into the scratch directory
+      ansible.builtin.assert:
+        that:
+          - lookup('ansible.builtin.config', 'remote_tmp', plugin_type='shell', plugin_name='sh') == '${HOME}/.ansible/tmp'

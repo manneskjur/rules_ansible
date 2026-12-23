@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import os
 import shutil
 import stat
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
@@ -26,6 +26,8 @@ class Tree:
     collections: list[str] = field(default_factory=list)
     #: Workspace directories that are staged elsewhere.
     roots: dict[str, str] = field(default_factory=dict)
+    #: The main repository's directory in the runfiles.
+    workspace: str = "_main"
 
     @classmethod
     def load(cls, manifest: Path) -> Tree:
@@ -41,25 +43,29 @@ class Tree:
             elif kind == "root":
                 source, _, target = value.partition("\t")
                 tree.roots[source] = target
+            elif kind == "workspace":
+                tree.workspace = value
             else:
                 raise TreeError(f"{manifest}: unknown entry {line!r}")
         return tree
 
     def staged_path(self, runfile: str) -> str:
         """Where a file goes, relative to the staged workspace."""
-        if not runfile.startswith("/"):
-            return "external/" + runfile
-        path = runfile[1:]
-        parents = [str(parent) for parent in PurePosixPath(path).parents]
-        for parent in parents:  # The nearest directory first.
-            source = "" if parent == "." else parent
+        repository, _, path = runfile.partition("/")
+        if repository != self.workspace:
+            return f"external/{runfile}"
+        for parent in PurePosixPath(path).parents:  # The nearest directory first.
+            source = "" if str(parent) == "." else str(parent)
             if source in self.roots:
                 relative = path[len(source) :].lstrip("/")
-                return f"{self.roots[source]}/{relative}".lstrip("/")
+                return f"{self.roots[source]}/{relative}"
         return path
 
-    def stage(self, runfiles: Path, workspace: str, destination: Path) -> bool:
-        """Copy the tree to `destination`. Return whether the file system kept the modes."""
+    def stage(self, find: Callable[[str], Path], destination: Path) -> bool:
+        """Copy the tree to `destination`. Return whether the file system kept the modes.
+
+        `find` gives the path of a runfile.
+        """
         kept = True
         made: set[Path] = set()
 
@@ -79,10 +85,9 @@ class Tree:
             staged = self.staged_path(runfile)
             if placed.setdefault(staged, runfile) != runfile:
                 raise TreeError(f"{placed[staged]} and {runfile} would both be staged as {staged}")
-            source = runfiles / (workspace + runfile if runfile.startswith("/") else runfile)
             target = destination / staged
             directory(target.parent)
-            shutil.copyfile(source, target)
+            shutil.copyfile(find(runfile), target)
             mode = EXECUTABLE_MODE if runfile in self.executables else FILE_MODE
             kept &= _set_mode(target, mode)
         return kept
@@ -91,17 +96,3 @@ class Tree:
 def _set_mode(path: Path, mode: int) -> bool:
     path.chmod(mode)
     return stat.S_IMODE(path.stat().st_mode) == mode
-
-
-def writable_copy(source: Path, destination: Path) -> Path:
-    """Copy a staged directory so that it can be edited, whatever the umask."""
-    for parent, _, names in os.walk(source):
-        copied = destination / Path(parent).relative_to(source)
-        copied.mkdir(parents=True, exist_ok=True)
-        copied.chmod(EXECUTABLE_MODE)
-        for name in names:
-            original = Path(parent) / name
-            shutil.copyfile(original, copied / name)
-            executable = original.stat().st_mode & stat.S_IXUSR
-            (copied / name).chmod(EXECUTABLE_MODE if executable else FILE_MODE)
-    return destination
