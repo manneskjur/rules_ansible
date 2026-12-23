@@ -1,5 +1,7 @@
 load("@rules_ansible//ansible:defs.bzl", "ansible_tasks")
 
+exports_files(["stamp.yml"])
+
 ansible_tasks(
     name = "shared",
     srcs = [

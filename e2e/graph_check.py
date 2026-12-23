@@ -74,6 +74,13 @@ with Workspace("graph") as workspace:
         "names {{ role_path }}/files/gone.sh, which neither",
         "declare 'roles/web/tasks/main.yml::{{ role_path }}/files/gone.sh' in `runtime_paths`",
     )
+    # A label for a file whose own references no target checks.
+    refuses(
+        "BUILD.bazel",
+        '"//shared:shared.stamp.yml"',
+        '"//shared:stamp.yml"',
+        "reads shared/stamp.yml as tasks, but nothing checks what that refers to",
+    )
     refuses(WEB_MAIN, "src: web.conf.j2", "src: gone.j2", "names gone.j2, which neither")
     refuses(
         WEB_MAIN,

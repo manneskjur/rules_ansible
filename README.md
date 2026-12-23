@@ -174,6 +174,8 @@ A role can come from another Bazel module, as `@other//roles/web`. It is checked
 - A role's check sees the role's own files and those in its edges. If you add a file elsewhere that Ansible would find first, only a run shows it. The same goes for a role that shadows another.
 - Ansible also searches the roles that led to a role, through its dependencies. The check doesn't, so such a file is reported as missing.
 - A relative path in a command line, or in a module that runs on the target, isn't seen, even with `delegate_to: localhost`. Join it to `role_path`, `playbook_dir` or an anchor.
+- A command that runs Python code by its module's name, such as `{{ ansible_playbook_python }} -m tools.report`, isn't seen either. Name its files in `data`.
+- Nothing checks that what you put in `runtime_paths` is never a source file. If a variable holds names of files in the repository, use `dynamic`.
 - A filter or test plugin that opens files.
 - Whether a handler that `notify` names exists. Handlers belong to the whole play, so no single file can tell.
 - `ansible_tasks` and `ansible_inventory` don't know which playbook loads them. Give `anchors` a `playbook_dir` if they read files beside it.

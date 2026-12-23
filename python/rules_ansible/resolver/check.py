@@ -380,8 +380,9 @@ class Checker:
         self.problem(
             reference.where,
             f"what {reference.text!r} names depends on the run. Declare"
-            f" {reference.key!r} in `dynamic` with the files it may be, in"
-            " `runtime_paths` if it is never a source file, or in `caller_supplied`",
+            f" {reference.key!r} in `dynamic` with the files it may be, or in `caller_supplied` if"
+            " the caller has them. `runtime_paths` is only for what is never a source file, and"
+            " nothing can check that",
         )
 
     def _is_declared(self, reference: Reference, name: str | None = None) -> bool:
@@ -472,7 +473,8 @@ class Checker:
                 self.problem(
                     reference.where,
                     f"reads {path} as {_noun(reference.content)}, but nothing checks what that"
-                    " refers to. Give the file a target, such as `ansible_tasks`",
+                    " refers to. Add the file to `srcs`, or name the target of the rule that has it in its"
+                    " own",
                 )
                 continue
             file = self.files.get(path)
