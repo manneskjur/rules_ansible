@@ -306,6 +306,8 @@ Without `platform_libc` and `platform_version`, the checks' own packages are bui
 
 rules_py had the module name `aspect_rules_py` up to 2.0.0-alpha.10, and that counts as another rule set. If you still use it, set `common --@aspect_rules_py//py:emit_rules_python_providers`, and wrap the packages from its hub in a `py_library`.
 
+Python's standard library is compiled once, in a build action, and every `ansible_test` and `ansible_binary` reads that bytecode. rules_py makes it but [doesn't use it where runfiles are symlinks](https://github.com/aspect-build/rules_py/blob/main/docs/interpreter.md), as in a local sandbox, because Python looks beside the fetched interpreter instead. There, the launcher makes Ansible and its modules import the library from the runfiles. On remote workers that have real files, Python finds the bytecode by itself, and nothing is changed. An interpreter that rules_py didn't fetch has no such bytecode, and compiles what it imports in each run.
+
 `@rules_ansible//ansible:current` is the registered controller as a Python library, and `:current_lint` adds ansible-lint. A Python target of your own that uses them needs the same `python_version`, set on the target or for the whole build.
 
 If your project's Python is also the controller's, set the version of both rule sets in `.bazelrc`. Otherwise the libraries in `deps` are built twice, once for your own targets and once for the controller:

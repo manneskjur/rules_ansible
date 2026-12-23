@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+import sys
+
+from rules_ansible.launcher import library
+
+sys.dont_write_bytecode = True
+if LIBRARY := library.find():
+    library.use(*LIBRARY)
+
 import argparse
 import os
-import sys
 import tempfile
 from pathlib import Path
 
@@ -52,10 +59,9 @@ def main() -> None:
 
 def _run(options, find, collections: list[Path], arguments: list[str]) -> None:
     with tempfile.TemporaryDirectory(prefix="ansible-") as scratch:
-        programs.use_private_python(Path(scratch) / "python")
+        programs.use_private_python(Path(scratch) / "python", LIBRARY)
         os.environ.update(programs.collections_environment(collections, Path(scratch)))
         os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
-        sys.dont_write_bytecode = True
         if options.config:
             os.environ["ANSIBLE_CONFIG"] = str(find(options.config))
         _add_programs(Path(scratch))
@@ -80,7 +86,7 @@ def _test(options, tree: Tree, find, collections: list[Path], arguments: list[st
         collections = [stage, *collections]
     options.config = options.config or tree.config
     config = stage / tree.staged_path(options.config) if options.config else None
-    programs.use_private_python(scratch / "python")
+    programs.use_private_python(scratch / "python", LIBRARY)
     interpreter, reason = programs.choose_interpreter(os.environ, config)
     print(f"rules_ansible: modules run under {reason}", file=sys.stderr)
     os.environ.update(programs.private_environment(scratch, os.environ, config))
@@ -91,7 +97,6 @@ def _test(options, tree: Tree, find, collections: list[Path], arguments: list[st
         os.environ["ANSIBLE_PYTHON_INTERPRETER"] = interpreter
     if config:
         os.environ["ANSIBLE_CONFIG"] = str(config)
-    sys.dont_write_bytecode = True
     _add_programs(scratch)
     programs.ensure_utf8(os.environ)
     if options.mode == "lint":

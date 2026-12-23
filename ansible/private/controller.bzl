@@ -23,6 +23,43 @@ controller_python = transition(
     outputs = [_RULES_PYTHON_VERSION, _VERSION],
 )
 
+_PRECOMPILE = "@rules_py//py:precompile"
+
+def _controller_bytecode_impl(settings, attr):
+    return _controller_python_impl(settings, attr) | {_PRECOMPILE: "pycache"}
+
+_controller_bytecode = transition(
+    implementation = _controller_bytecode_impl,
+    inputs = [],
+    outputs = [_PRECOMPILE, _RULES_PYTHON_VERSION, _VERSION],
+)
+
+_PYTHON_TOOLCHAIN = "@bazel_tools//tools/python:toolchain_type"
+
+def _standard_library_bytecode_impl(ctx):
+    toolchain = ctx.toolchains[_PYTHON_TOOLCHAIN]
+    runtime = getattr(toolchain, "py3_runtime", None) if toolchain else None
+    files = runtime.files.to_list() if runtime and runtime.files else []
+    bytecode = [file for file in files if file.extension == "pyc"]
+
+    # Only the toolchains of rules_py have this field. For any other
+    # interpreter, compiling the library in each run is all there is.
+    if not bytecode and hasattr(toolchain, "interpreter_symlinks"):
+        fail(("rules_py made no bytecode of the standard library for %s, so every run of Ansible would compile it again. " +
+              "It needs an interpreter of the same version for the platform that runs build actions. " +
+              "Register the interpreters of `python_interpreters` for that platform too") % (
+            runtime.interpreter.short_path if runtime and runtime.interpreter else "its interpreter"
+        ))
+    return [DefaultInfo(files = depset(bytecode))]
+
+# rules_py compiles it only if a flag is set, which would build everything that
+# depends on the flag's configuration a second time. This takes the files alone.
+standard_library_bytecode = rule(
+    implementation = _standard_library_bytecode_impl,
+    cfg = _controller_bytecode,
+    toolchains = [config_common.toolchain_type(_PYTHON_TOOLCHAIN, mandatory = False)],
+)
+
 def refuse_libraries(label, attribute, targets):
     """Fails if a Python library is where nothing makes it importable.
 
