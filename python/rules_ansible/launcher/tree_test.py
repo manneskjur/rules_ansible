@@ -76,6 +76,41 @@ class TreeTest(unittest.TestCase):
         self.assertEqual(mode(stage / "made/a/b.txt"), 0o644)
         self.assertEqual(mode(stage / "made/a"), 0o755)
 
+    def test_links_in_a_directory_stay_in_it(self):
+        tree = self.tree("file\tmain/pkg/made/a/b.txt")
+        tree.files = ["main/pkg/made"]
+        made = self.root / "runfiles/main/pkg/made"
+        (made / "inner").symlink_to("a/b.txt")
+        (made / "again").symlink_to("a")
+        stage = self.stage(tree)
+        self.assertEqual((stage / "pkg/made/inner").read_text(), "main/pkg/made/a/b.txt")
+        self.assertEqual((stage / "pkg/made/again/b.txt").read_text(), "main/pkg/made/a/b.txt")
+
+        # As a sandbox has it: a link to each file.
+        sandbox = self.root / "sandbox"
+        (sandbox / "main/pkg/made/a").mkdir(parents=True)
+        for path in ("a/b.txt", "inner"):
+            (sandbox / "main/pkg/made" / path).symlink_to(made / path)
+        tree.stage(sandbox.joinpath, self.root / "again")
+        self.assertEqual((self.root / "again/pkg/made/inner").read_text(), "main/pkg/made/a/b.txt")
+
+        (self.root / "secret").write_text("not an input")
+        for target, message in [
+            (self.root / "secret", "is not in the directory"),
+            ("../../../../secret", "is not in the directory"),
+            (self.root, "is not in the directory"),
+            (".", "a directory that it is in"),
+            ("nothing", "doesn't exist"),
+        ]:
+            with self.subTest(target=target):
+                (made / "link").symlink_to(target)
+                (sandbox / "main/pkg/made/link").symlink_to(made / "link")
+                for runfiles in (self.root / "runfiles", sandbox):
+                    with self.assertRaisesRegex(TreeError, message):
+                        tree.stage(runfiles.joinpath, self.root / "refused")
+                (made / "link").unlink()
+                (sandbox / "main/pkg/made/link").unlink()
+
     def test_files_of_other_repositories_are_apart(self):
         self.assertEqual(self.tree().staged_path("other+/a/b"), "external/other+/a/b")
 

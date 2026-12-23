@@ -6,7 +6,7 @@ form a cycle there. Between targets the graph is Bazel's.
 
 load("//ansible:providers.bzl", "AnsibleCollectionInfo", "AnsibleEntryInfo", "AnsibleInfo")
 load(":controller.bzl", "controller_python", "refuse_libraries")
-load(":libraries.bzl", "PYTHON_LIBRARY", "python_files", "python_library", "python_programs")
+load(":libraries.bzl", "PYTHON_LIBRARY", "python_files", "python_library", "python_programs", "python_tools")
 load(":resolver.bzl", "RESOLVER", "index_collection", "join", "run_resolver", "staged_path")
 
 # What a role loads whichever of its task files runs.
@@ -76,6 +76,7 @@ def merge_ansible_infos(infos, files = [], checks = [], executables = [], python
         roles = depset(roles, transitive = [i.roles for i in infos]),
         roots = depset(roots, transitive = [i.roots for i in infos]),
         runfiles = depset(transitive = [i.runfiles for i in infos] + python_files(python)),
+        tools = depset(transitive = [i.tools for i in infos] + python_tools(python)),
         unmet = sorted(keys),
     )
 
@@ -139,6 +140,7 @@ def supply(ctx, info, supplies, anchors = []):
         roles = merged.roles,
         roots = merged.roots,
         runfiles = merged.runfiles,
+        tools = merged.tools,
         unmet = [key for key in merged.unmet if key not in settled],
     ), markers
 
@@ -443,7 +445,7 @@ def _content_impl(ctx):
             indexes = depset(transitive = [c.indexes for c in collections]),
             names = depset(transitive = [c.names for c in collections]),
         ),
-        DefaultInfo(files = depset(ctx.files.entries), runfiles = ctx.runfiles(transitive_files = depset(transitive = [info.files, info.runfiles]))),
+        DefaultInfo(files = depset(ctx.files.entries), runfiles = ctx.runfiles(transitive_files = depset(transitive = [info.files, info.runfiles, info.tools]))),
         OutputGroupInfo(_validation = depset(checked)),
     ]
 
@@ -911,7 +913,7 @@ def _ansible_collection_impl(ctx):
             ),
             names = depset([name], transitive = [d[AnsibleCollectionInfo].names for d in ctx.attr.deps]),
         ),
-        DefaultInfo(files = depset(ctx.files.srcs), runfiles = ctx.runfiles(transitive_files = depset(transitive = [info.files, info.runfiles]))),
+        DefaultInfo(files = depset(ctx.files.srcs), runfiles = ctx.runfiles(transitive_files = depset(transitive = [info.files, info.runfiles, info.tools]))),
     ]
 
 ansible_collection = rule(
@@ -949,7 +951,7 @@ def _ansible_config_impl(ctx):
         ),
         DefaultInfo(
             files = depset([ctx.file.src]),
-            runfiles = ctx.runfiles(transitive_files = depset(transitive = [info.files, info.runfiles])),
+            runfiles = ctx.runfiles(transitive_files = depset(transitive = [info.files, info.runfiles, info.tools])),
         ),
     ]
 

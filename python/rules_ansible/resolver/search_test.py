@@ -267,6 +267,16 @@ CASES = {
         ["files/x", "x", "tasks/files/x", "tasks/x", "templates/files/x", "templates/x"],
         ["files/x", "x"],
     ),
+    "a lookup in an included template": Case(
+        "templates/other/u.j2",
+        {
+            MAIN: writes("template", "sub/t.j2"),
+            "templates/sub/t.j2": "{% include 'other/u.j2' %}",
+            "templates/other/u.j2": LOOKUP,
+        },
+        ["files/x", "templates/x", "templates/sub/x", "templates/other/x"],
+        ["x"],
+    ),
     "a lookup in a template that a lookup renders": Case(
         "templates/t.j2",
         {MAIN: [shows("{{ lookup('template', 't.j2') }}")], "templates/t.j2": LOOKUP},
@@ -312,11 +322,33 @@ CASES = {
         ["files/x", "x", "templates/x"],
         ["templates/x", "x"],
     ),
+    "first_found for copy": Case(
+        MAIN,
+        {MAIN: writes("copy", "{{ lookup('first_found', ['x']) }}")},
+        ["files/x", "x", "tasks/x", "templates/x"],
+        ["files/x", "x"],
+    ),
     "first_found in a template": Case(
         "templates/t.j2",
         {MAIN: writes("template", "t.j2"), "templates/t.j2": FIRST},
         ["files/x", "x", "templates/x"],
         ["templates/x", "x"],
+    ),
+    "first_found in a template that a lookup renders": Case(
+        "templates/t.j2",
+        {MAIN: [shows("{{ lookup('template', 't.j2') }}")], "templates/t.j2": FIRST},
+        ["files/x", "x", "templates/x"],
+        ["files/x", "x"],
+    ),
+    # The check can't tell what renders this one.
+    "a lookup in a template with a computed name": Case(
+        "templates/sub/t.j2",
+        {
+            MAIN: writes("template", "{{ 'c3ViL3QuajI=' | b64decode }}"),
+            "templates/sub/t.j2": LOOKUP,
+        },
+        ["files/x", "templates/x", "templates/sub/x"],
+        ["x"],
     ),
     "a lookup in the defaults": Case(
         "defaults/main.yml",

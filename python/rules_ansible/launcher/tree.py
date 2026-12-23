@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import stat
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from enum import IntEnum
 from pathlib import Path, PurePosixPath
@@ -127,12 +128,14 @@ class Tree:
             staged = self.staged_path(runfile)
             if placed.setdefault(staged, runfile) != runfile:
                 raise TreeError(f"{placed[staged]} and {runfile} would both be staged as {staged}")
+            # Bazel makes every file that a rule wrote executable, so those of a
+            # directory don't say which of them should be.
             mode = EXECUTABLE_MODE if runfile in self.executables else FILE_MODE
             found = find(runfile)
             if found.is_dir():
                 directory(destination / staged)
-            for source in _files(found):
-                target = destination / staged / source.relative_to(found)
+            for source, relative in _files(found, runfile) if found.is_dir() else [(found, "")]:
+                target = destination / staged / relative
                 directory(target.parent)
                 shutil.copyfile(source, target)
                 kept = min(kept, _set_mode(target, mode))
@@ -148,10 +151,37 @@ class Tree:
         return directory
 
 
-def _files(path: Path) -> list[Path]:
-    if not path.is_dir():
-        return [path]
-    return [file for child in sorted(path.iterdir()) for file in _files(child)]
+def _files(directory: Path, runfile: str) -> Iterator[tuple[Path, str]]:
+    """The files of a directory that a rule made, with their paths in it.
+
+    A sandbox can have a link to each file, or one to the whole directory. Those
+    are followed. The rule's own links have to stay in the directory, because
+    whatever else they lead to is no input of the test.
+    """
+    made = runfile.partition("/")[2]
+    homes = {directory.resolve()}
+
+    def walk(path: Path, relative: str, parents: tuple[Path, ...]) -> Iterator[tuple[Path, str]]:
+        while relative and path.is_symlink():
+            target = os.path.normpath(path.parent / os.readlink(path))
+            if not target.endswith(f"/{made}/{relative}"):
+                break
+            path = Path(target)
+            homes.add(Path(target.removesuffix(f"/{relative}")).resolve())
+        found = path.resolve()
+        if not any(found.is_relative_to(home) for home in homes):
+            raise TreeError(f"{runfile}/{relative} links to {found}, which is not in the directory")
+        if found in parents:
+            raise TreeError(f"{runfile}/{relative} links to a directory that it is in")
+        if not found.exists():
+            raise TreeError(f"{runfile}/{relative} links to a file that doesn't exist")
+        if not found.is_dir():
+            yield found, relative
+            return
+        for child in sorted(path.iterdir()):
+            yield from walk(child, f"{relative}/{child.name}".lstrip("/"), (*parents, found))
+
+    return walk(directory, "", ())
 
 
 def _set_mode(path: Path, mode: int) -> Modes:

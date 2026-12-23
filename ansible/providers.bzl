@@ -1,6 +1,6 @@
 """Providers of the Ansible rules."""
 
-def _ansible_info(files = None, checks = None, executables = None, collections = None, python = None, readers = None, roles = None, roots = None, runfiles = None, unmet = []):
+def _ansible_info(files = None, checks = None, executables = None, collections = None, python = None, readers = None, roles = None, roots = None, runfiles = None, tools = None, unmet = []):
     empty = depset()
     return {
         "checks": checks or empty,
@@ -12,6 +12,7 @@ def _ansible_info(files = None, checks = None, executables = None, collections =
         "roles": roles or empty,
         "roots": roots or empty,
         "runfiles": runfiles or empty,
+        "tools": tools or empty,
         "unmet": unmet,
     }
 
@@ -33,6 +34,7 @@ moves the directory it is in.""",
         "roles": "depset of (name, staged directory) pairs: the roles of other repositories, which Ansible finds by name.",
         "roots": "depset of (source directory, staged directory) pairs, both relative to the staged tree.",
         "runfiles": "depset of File: what targets of other rules among the content need when they run. The workspace's own are staged.",
+        "tools": "depset of File: programs that the Python libraries run, with all that they need. They are in the runfiles, but not staged.",
         "unmet": "list of string: references that a caller has yet to supply files for, as `@@<repository>//<package>:<file>::<reference>`.",
     },
 )

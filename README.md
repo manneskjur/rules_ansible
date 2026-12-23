@@ -44,7 +44,7 @@ ansible_binary(
 
 In a test:
 
-- Files are staged with mode 0644, or 0755 if listed in `executables`. The checkout's modes, its owner and the umask don't matter. Some remote workers, such as Buildbarn's, keep only whether a file is executable. That is enough for Ansible, so the test goes on and its log says so. For a test that depends on exact modes, as `mode: preserve` does, set `require_modes = True`. It then fails on such a worker.
+- Files are staged with mode 0644, or 0755 if listed in `executables`. The checkout's modes, its owner and the umask don't matter. A directory that a rule made gets one of the two for all its files, since Bazel doesn't keep which of them are executable. A link out of it fails the test. Some remote workers, such as Buildbarn's, keep only whether a file is executable. That is enough for Ansible, so the test goes on and its log says so. For a test that depends on exact modes, as `mode: preserve` does, set `require_modes = True`. It then fails on such a worker.
 - The home directory is empty, and only the collections in `deps` exist. Without `config`, no `ansible.cfg` is read. Inventories, roles and plugins in `/etc/ansible` and `/usr/share/ansible` are ignored.
 - Modules run under the toolchain's Python, because a remote worker may have none of its own. Inventory and play variables, `ANSIBLE_PYTHON_INTERPRETER` in `env`, and a path in `config` take precedence. The test log says which one was chosen.
 - The network is blocked where Bazel's sandbox can do so. The `requires-network` tag allows it.
@@ -214,13 +214,13 @@ ansible_lint_test(
 - **An edit reruns the tests of what reaches the file**, and no others. That is more than a target's own files, because the syntax check follows imports and role dependencies however far they go.
 - **A missing edge fails the test**, even with `--norun_validations`. ansible-lint says nothing about most files that it doesn't find, so problems could hide.
 - ansible-lint starts in the directory of its configuration, or in the one above if that is `.config`. It runs offline, so list collections in `data`, or in the `deps` of the content.
-
-- **A rule that crashes fails the test.** ansible-lint only logs it and passes.
+- **A rule that crashes fails the test.** ansible-lint only logs it and passes. If its log no longer says so in the way that the test knows, the test fails too.
+- **Playbooks and task files are linted as what their rules say.** By itself, ansible-lint goes by names: `playbook_steps.yml` is a playbook, and nothing below `templates` is parsed. The `kinds` of your configuration still go first.
 
 A plain `ansible-lint` run searches the whole checkout, and the tests report only on the files of their targets. Two kinds of file have no target of their own:
 
 - The configuration, and the plain files in its `data`. Give them a test with `target = ":lint_config"`. The Gazelle extension writes it.
-- YAML that no rule describes: `requirements.yml`, a collection's `galaxy.yml` and `meta/runtime.yml`, `.github/workflows`, and variables files that no rule has in its `srcs` or `vars`. Name such a file as a `target`, or a `filegroup` of several. ansible-lint checks some of them against the files beside them, such as `galaxy.yml` against the changelog, so put those in the same `filegroup`. Playbooks and task files need an `ansible_playbook` or `ansible_tasks`, which knows what they read.
+- YAML that no rule describes: `requirements.yml`, a collection's `galaxy.yml` and `meta/runtime.yml`, `.github/workflows`, and variables files that no rule has in its `srcs` or `vars`. Name such a file as a `target`, or a `filegroup` of several. ansible-lint checks some of them against the files beside them, such as `galaxy.yml` against the changelog, so put those in the same `filegroup`. Playbooks and task files need an `ansible_playbook` or `ansible_tasks`, which knows what they read, and a test of a file that looks like either fails. If it is something else, say so in the configuration, such as `kinds: [{yaml: "**/users.yml"}]`.
 
 `args` adds arguments, such as `["--strict"]`. ansible-lint's `--fix` is for the checkout, not for a test.
 
