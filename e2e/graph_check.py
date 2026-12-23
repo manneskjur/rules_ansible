@@ -108,6 +108,10 @@ with Workspace("graph") as workspace:
         '["//shared:bare.j2"]}',
         "shared/bare.j2 is a plain file in `supplies`, so nothing checks what it refers to",
     )
+    # A library is importable from `deps` alone.
+    refused = "Python library, which nothing could import"
+    refuses("roles/db/BUILD.bazel", "    deps = [", "    data = [", refused)
+    refuses("BUILD.bazel", 'data = ["ansible.cfg"]', 'data = ["//lib:quiet"]', refused)
     refuses(WEB_MAIN, "src: web.conf.j2", "src: gone.j2", "names gone.j2, which neither")
     refuses(
         WEB_MAIN,

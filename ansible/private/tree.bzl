@@ -4,7 +4,7 @@ load("@rules_python//python:defs.bzl", "PyInfo")
 load("@rules_python//python/api:api.bzl", "py_common")
 load("//ansible:providers.bzl", "AnsibleInfo")
 load(":content.bzl", "ansible_infos", "merge_ansible_infos", "require_met", "supply", "supply_targets")
-load(":controller.bzl", "controller_python")
+load(":controller.bzl", "controller_python", "refuse_libraries")
 
 def _runfile(file, workspace):
     return file.short_path[3:] if file.short_path.startswith("../") else workspace + "/" + file.short_path
@@ -13,6 +13,7 @@ def _pair(pair):
     return "%s\t%s" % pair
 
 def _ansible_tree_impl(ctx):
+    refuse_libraries(ctx.label, "srcs", ctx.attr.srcs)
     config = [ctx.attr.config] if ctx.attr.config else []
     info = merge_ansible_infos(
         ansible_infos(ctx.attr.deps + ctx.attr.srcs + config),

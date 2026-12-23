@@ -2,6 +2,7 @@
 
 load("@rules_python//python:defs.bzl", "PyInfo")
 load("@rules_python//python/api:api.bzl", "py_common")
+load(":controller.bzl", "python_files")
 
 TOOLCHAIN_TYPE = Label("//ansible:toolchain_type")
 
@@ -11,7 +12,10 @@ def _merge_python(ctx, targets):
     return [
         DefaultInfo(
             files = depset(transitive = [t[DefaultInfo].files for t in targets]),
-            runfiles = ctx.runfiles().merge_all([t[DefaultInfo].default_runfiles for t in targets]),
+            runfiles = ctx.runfiles(transitive_files = depset(transitive = python_files(targets))).merge_all(
+                # For their symlinks.
+                [t[DefaultInfo].default_runfiles for t in targets],
+            ),
         ),
         api.merge_py_infos([t[PyInfo] for t in targets]),
     ]

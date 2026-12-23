@@ -165,11 +165,19 @@ A path joined to `role_path`, `playbook_dir` or `inventory_dir` is a reference w
 
 `role_path` is always known, as is `playbook_dir` in an `ansible_playbook`. A role or task file that uses `playbook_dir` or `inventory_dir` names its directory in `anchors`, as in `anchors = {"playbook_dir": "playbooks"}`. Any other variable that holds a directory of the repository can be there too: with `{"repo_root": ""}`, the build follows `{{ repo_root }}/files/x` in the same way.
 
-`data` adds what a target needs without referring to it. The check doesn't look for a reason. `deps` of a role or an `ansible_config` are the Python libraries that its plugins and modules import. They are built for the controller's Python, whatever the project's own version is. What a task starts with `ansible_playbook_python`, or with the interpreter that modules get by default, can import them too.
+`data` adds what a target needs without referring to it. The check doesn't look for a reason.
 
 Encrypted files are staged as they are. Nothing here decrypts them or needs a password.
 
 A role can come from another Bazel module, as `@other//roles/web`. It is checked like your own, its messages start with `external/other+/`, and an `ansible_test` finds it by its name. A reference of its own that you supply is `@other//roles/web:tasks/main.yml::{{ template }}`.
+
+### Python libraries go in `deps`
+
+`deps` of an `ansible_role`, `ansible_playbook`, `ansible_tasks` or `ansible_config` are the Python libraries that it imports: in its plugins, in its modules, or in a program that a task starts with `{{ ansible_playbook_python }}`. For a library that only one test needs, use the test's `python_deps`. They are built for the controller's Python, whatever the project's own version is. An interpreter that you name yourself doesn't get them.
+
+This is the only way to make a library importable. In `data`, or in the `srcs` of a test, it is refused. A plain `.py` file there is staged, but don't count on importing it.
+
+Any rule that provides rules_python's `PyInfo` works. For aspect_rules_py's, set `common --@aspect_rules_py//py:emit_rules_python_providers` in `.bazelrc`.
 
 ### What the check can't tell
 

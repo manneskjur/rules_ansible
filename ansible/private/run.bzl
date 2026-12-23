@@ -1,6 +1,7 @@
 """Targets that run an Ansible program."""
 
 load("@bazel_skylib//lib:shell.bzl", "shell")
+load(":controller.bzl", "refuse_libraries")
 load(":tree.bzl", "ansible_tree")
 
 NOT_WINDOWS = select({
@@ -23,6 +24,7 @@ def _program_impl(ctx):
     executable = ctx.actions.declare_file(ctx.label.name)
     ctx.actions.symlink(output = executable, target_file = launcher.files_to_run.executable, is_executable = True)
     data = ctx.attr.data
+    refuse_libraries(ctx.label, "data", data)
     return [
         DefaultInfo(
             executable = executable,

@@ -37,6 +37,8 @@ ansible_playbook(
         "render.yml",
         "templates/motd.j2",
     ],
+    # Every file of the playbook gets it, the one in `supplies` too.
+    data = ["ansible.cfg"],
     edges = {
         "render.yml": [
             "//collection",

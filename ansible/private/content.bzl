@@ -6,7 +6,7 @@ form a cycle there. Between targets the graph is Bazel's.
 
 load("@rules_python//python:defs.bzl", "PyInfo")
 load("//ansible:providers.bzl", "AnsibleCollectionInfo", "AnsibleEntryInfo", "AnsibleInfo")
-load(":controller.bzl", "controller_python")
+load(":controller.bzl", "controller_python", "python_files", "refuse_libraries")
 load(":resolver.bzl", "RESOLVER", "index_collection", "join", "run_resolver", "staged_path")
 
 # What a role loads whichever of its task files runs.
@@ -26,7 +26,7 @@ def merge_ansible_infos(infos, files = [], executables = [], python = [], roles 
       infos: AnsibleInfo providers.
       files: Files to add.
       executables: the members of `files` to stage with mode 0755.
-      python: Python libraries, as targets, that plugins import.
+      python: Python libraries, as targets, that the content imports.
       roles: (name, staged directory) pairs to add.
       roots: (source directory, staged directory) pairs to add.
       unmet: references that callers have to supply.
@@ -45,10 +45,7 @@ def merge_ansible_infos(infos, files = [], executables = [], python = [], roles 
         python = depset([target[PyInfo] for target in python], transitive = [i.python for i in infos]),
         roles = depset(roles, transitive = [i.roles for i in infos]),
         roots = depset(roots, transitive = [i.roots for i in infos]),
-        runfiles = depset(transitive = [i.runfiles for i in infos] + [
-            target[DefaultInfo].default_runfiles.files
-            for target in python
-        ]),
+        runfiles = depset(transitive = [i.runfiles for i in infos] + python_files(python)),
         unmet = sorted(keys),
     )
 
@@ -80,10 +77,19 @@ def supply(info, supplies):
     Returns:
       An AnsibleInfo with those files, and with the other references unmet.
     """
-    settled = {s[_SupplyInfo].key: s[_SupplyInfo].info for s in supplies if s[_SupplyInfo].key in info.unmet}
+    offered = {s[_SupplyInfo].key: s[_SupplyInfo].info for s in supplies}
+    settled = {}
+    merged = info
+
+    # A supplied file may have unmet references of its own.
+    for _ in offered:
+        found = {key: offered[key] for key in merged.unmet if key in offered and key not in settled}
+        if not found:
+            break
+        settled.update(found)
+        merged = merge_ansible_infos([merged] + found.values())
     if not settled:
         return info
-    merged = merge_ansible_infos([info] + settled.values())
     return AnsibleInfo(
         files = merged.files,
         executables = merged.executables,
@@ -353,6 +359,7 @@ def _check(ctx):
     return marker
 
 def _content_impl(ctx):
+    refuse_libraries(ctx.label, "data", ctx.attr.data)
     unit = ctx.attr.unit[_UnitInfo]
     root = ctx.label.workspace_root
 
@@ -405,6 +412,8 @@ _content = rule(
         "caller_supplied": attr.string_list(),
         "complete": attr.bool(),
         "context": attr.bool(),
+        # Those of `reads` that no reference has to name.
+        "data": attr.label_list(allow_files = True),
         "deps": attr.label_list(cfg = controller_python, providers = [PyInfo]),
         "entries": attr.label_list(allow_files = True),
         "executables": attr.label_list(allow_files = True),
@@ -477,7 +486,7 @@ def ansible_content(
       supplies: unmet reference of something this reads -> files.
       executables: files staged with mode 0755.
       data: what every file of the unit needs besides its edges.
-      deps: Python libraries that its plugins import.
+      deps: Python libraries that its plugins, modules and programs import.
       anchors: variable -> the workspace directory it holds.
       roles_path: workspace directories that roles are searched for in.
       collection: the collection the unit belongs to.
@@ -562,6 +571,9 @@ def ansible_content(
     meta = [source for source in references if source in [node_prefix + "meta/main" + e for e in _EXTENSIONS]] if directory != None else []
 
     is_executable = {file: True for file in executables}
+
+    # These can't need the supplies in turn. What reaches them settles theirs.
+    is_supplied = {nodes[file]: True for files in supplies.values() for file in files if file in nodes}
     targets = {target: files for target, files in entries.items()}
     for source, target in nodes.items():
         targets.setdefault(target, [source])
@@ -578,13 +590,14 @@ def ansible_content(
             caller_supplied = [key for key in caller_supplied if key.partition("::")[0] in is_reached],
             complete = complete and target == name,
             context = target in context,
+            data = data,
             deps = deps,
             entries = files,
             executables = [file for file in reached if file in is_executable],
             is_file = target not in entries,
             reads = {label: json.encode(labels) for label, labels in external.items()},
             references = [references[file] for file in _unique(reached + meta) if file in references],
-            supplies = supplied if external else [],
+            supplies = supplied if external and target not in is_supplied else [],
             # `...` checks what `<name>` and `<name>.all` reach, which is every file.
             tags = tags if target in [name, name + ".all"] else tags + ["manual"],
             testonly = testonly,
@@ -635,7 +648,7 @@ def ansible_role(
       supplies: `//<package>:<file>::<reference>` of a role this one runs -> the files it reads for this role.
       executables: the members of `srcs` to stage with mode 0755.
       data: files or Ansible targets that every file of the role needs, though none refers to them.
-      deps: Python libraries that the role's plugins import, built for the controller's Python.
+      deps: Python libraries that the role's plugins and modules import, or a program that it starts with `ansible_playbook_python`. They are built for the controller's Python.
       anchors: variable -> the directory it holds, relative to the repository's root, for paths such as `{{ repo_root }}/files/x`. `role_path` is known. `playbook_dir` can be given.
       roles_path: directories, relative to the repository's root, where the role's own dependencies are searched for, as in `ansible.cfg`. Those beside the role are always found.
       collection: the collection the role belongs to, as `<namespace>.<name>`.
@@ -688,6 +701,7 @@ def ansible_playbook(
         supplies = {},
         executables = [],
         data = [],
+        deps = [],
         anchors = {},
         roles_path = [],
         **kwargs):
@@ -708,6 +722,7 @@ def ansible_playbook(
       supplies: `//<package>:<file>::<reference>` of a role this runs -> the files it reads for this playbook.
       executables: the members of `srcs` to stage with mode 0755.
       data: files or Ansible targets that the playbook needs, though nothing refers to them.
+      deps: Python libraries for the playbook's own tasks, as for `ansible_role`.
       anchors: variable -> the workspace directory it holds. `playbook_dir` is known.
       roles_path: directories, relative to the repository's root, where roles are searched for, as in `ansible.cfg`. The playbook's own and its `roles` are always searched.
       **kwargs: `tags`, `testonly` and `visibility` of every target.
@@ -721,6 +736,7 @@ def ansible_playbook(
         anchors = anchors,
         complete = True,
         data = data,
+        deps = deps,
         dynamic = dynamic,
         edges = edges,
         entries = {name: [playbook] + vars},
@@ -741,6 +757,7 @@ def ansible_tasks(
         caller_supplied = [],
         supplies = {},
         data = [],
+        deps = [],
         anchors = {},
         roles_path = [],
         **kwargs):
@@ -758,6 +775,7 @@ def ansible_tasks(
       caller_supplied: references whose files the caller names in its `supplies`.
       supplies: `//<package>:<file>::<reference>` of a role this runs -> the files it reads.
       data: files or Ansible targets that every file needs, though none refers to them.
+      deps: Python libraries for these tasks, as for `ansible_role`.
       anchors: variable -> the workspace directory it holds. `playbook_dir` can be given.
       roles_path: directories, relative to the repository's root, where roles are searched for, as in `ansible.cfg`.
       **kwargs: `tags`, `testonly` and `visibility` of every target.
@@ -768,6 +786,7 @@ def ansible_tasks(
         anchors = anchors,
         caller_supplied = caller_supplied,
         data = data,
+        deps = deps,
         dynamic = dynamic,
         edges = edges,
         entries = {name: srcs},
