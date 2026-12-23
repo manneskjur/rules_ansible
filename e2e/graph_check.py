@@ -81,6 +81,12 @@ with Workspace("graph") as workspace:
         '"//shared:stamp.yml"',
         "reads shared/stamp.yml as tasks, but nothing checks what that refers to",
     )
+    refuses(
+        "BUILD.bazel",
+        '["templates/motd.j2"]}',
+        '["//shared:bare.j2"]}',
+        "shared/bare.j2 is a plain file in `supplies`, so nothing checks what it refers to",
+    )
     refuses(WEB_MAIN, "src: web.conf.j2", "src: gone.j2", "names gone.j2, which neither")
     refuses(
         WEB_MAIN,

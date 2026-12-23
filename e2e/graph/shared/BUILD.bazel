@@ -1,6 +1,9 @@
 load("@rules_ansible//ansible:defs.bzl", "ansible_tasks")
 
-exports_files(["stamp.yml"])
+exports_files([
+    "bare.j2",
+    "stamp.yml",
+])
 
 ansible_tasks(
     name = "shared",

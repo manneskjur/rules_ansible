@@ -104,14 +104,31 @@ def require_met(label, info):
         ))
 
 def _supply_impl(ctx):
-    return [_SupplyInfo(key = ctx.attr.key, info = merge_ansible_infos(ansible_infos(ctx.attr.files)))]
+    markers = []
+    for index, file in enumerate(depset(transitive = [
+        target[DefaultInfo].files
+        for target in ctx.attr.files
+        if AnsibleInfo not in target
+    ]).to_list()):
+        marker = ctx.actions.declare_file("%s.%d.checked" % (ctx.label.name, index))
+        arguments = ctx.actions.args()
+        arguments.add("bare")
+        arguments.add(marker)
+        arguments.add(staged_path(file))
+        arguments.add(file)
+        run_resolver(ctx, "AnsibleCheck", marker, [file], arguments, "Checking %{input}")
+        markers.append(marker)
+    return [
+        _SupplyInfo(key = ctx.attr.key, info = merge_ansible_infos(ansible_infos(ctx.attr.files))),
+        OutputGroupInfo(_validation = depset(markers)),
+    ]
 
 _supply = rule(
     implementation = _supply_impl,
     attrs = {
         "files": attr.label_list(allow_files = True),
         "key": attr.string(mandatory = True),
-    },
+    } | RESOLVER,
 )
 
 def supply_targets(name, supplies, own = {}, **kwargs):

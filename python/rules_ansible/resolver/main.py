@@ -53,13 +53,31 @@ def _check(marker: str, specification: str, *inputs: str) -> None:
     Path(marker).touch()
 
 
+def _bare(marker: str, name: str, file: str) -> None:
+    """Refuse a file that no rule checks, if it refers to anything."""
+    path = Path(file)
+    if path.is_file():
+        found = extract.extract(name, path.read_bytes(), [])
+        kind = check.guess_content(name, None, found)
+        content = found.read_as(kind) if kind else extract.Extract()
+        if content.references or content.error:
+            sys.exit(
+                f"{name} is a plain file in `supplies`, so nothing checks what it refers to. Name"
+                " the target of the rule that has it in its `srcs`"
+            )
+    Path(marker).touch()
+
+
+COMMANDS = {"bare": _bare, "check": _check, "extract": _extract, "index": _index}
+
+
 def _run(arguments: list[str]) -> str | None:
     """Run one command. Return what is wrong with the content, if anything is."""
     if arguments[0].startswith("@"):
         arguments = _lines(arguments[0][1:])
     command, *rest = arguments
     try:
-        {"extract": _extract, "index": _index, "check": _check}[command](*rest)
+        COMMANDS[command](*rest)
     except SystemExit as error:
         return str(error)
     return None

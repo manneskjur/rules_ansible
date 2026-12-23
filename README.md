@@ -179,7 +179,7 @@ A role can come from another Bazel module, as `@other//roles/web`. It is checked
 - A filter or test plugin that opens files.
 - Whether a handler that `notify` names exists. Handlers belong to the whole play, so no single file can tell.
 - `ansible_tasks` and `ansible_inventory` don't know which playbook loads them. Give `anchors` a `playbook_dir` if they read files beside it.
-- A plain file in `data`, `supplies` or an `ansible_test`'s `srcs`. If it refers to other files, name its own target, such as `:web.templates/web.conf.j2`.
+- A plain file in `data` or an `ansible_test`'s `srcs`. If it refers to other files, name its own target, such as `:web.templates/web.conf.j2`.
 
 ## Lock collections
 
