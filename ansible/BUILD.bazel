@@ -9,24 +9,51 @@ exports_files(glob(["*.bzl"]))
 
 toolchain_type(name = "toolchain_type")
 
-# The versions that requirements/lock.txt has packages for: PYTHON_VERSIONS in MODULE.bazel.
+# The versions that the packages of requirements/uv.lock are tested on. As for rules_py's
+# interpreters, rules_python's version counts if rules_py's isn't set.
+BUNDLED_PYTHON = [
+    "3.13",
+    "3.14",
+]
+
+[
+    config_setting(
+        name = "rules_py_version_" + (version or "unset"),
+        flag_values = {"@rules_py//py:python_version": version},
+        visibility = ["//visibility:private"],
+    )
+    for version in [""] + BUNDLED_PYTHON
+]
+
+[
+    selects.config_setting_group(
+        name = "rules_python_version_" + version,
+        match_all = [
+            ":rules_py_version_unset",
+            "@rules_python//python/config_settings:is_python_" + version,
+        ],
+        visibility = ["//visibility:private"],
+    )
+    for version in BUNDLED_PYTHON
+]
+
 selects.config_setting_group(
     name = "is_bundled_python",
     match_any = [
-        "@rules_python//python/config_settings:is_python_" + version
-        for version in [
-            "3.13",
-            "3.14",
-            "3.15",
+        ":%s_version_%s" % (rules, version)
+        for rules in [
+            "rules_py",
+            "rules_python",
         ]
+        for version in BUNDLED_PYTHON
     ],
 )
 
 # Used unless the root module registers its own.
 ansible_toolchain(
     name = "default_toolchain",
-    ansible_core = "@rules_ansible_pip//ansible_core",
-    ansible_lint = "@rules_ansible_pip//ansible_lint",
+    ansible_core = "//requirements:ansible_core",
+    ansible_lint = "//requirements:ansible_lint",
     target_settings = [":is_bundled_python"],
 )
 

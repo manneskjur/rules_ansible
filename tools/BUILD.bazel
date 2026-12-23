@@ -1,14 +1,12 @@
 load("@rules_ansible_settings//:settings.bzl", "PYTHON_VERSION")
-load("@rules_python//python:defs.bzl", "py_binary", "py_test")
+load("@rules_py//py:defs.bzl", "py_binary", "py_test")
 load("//ansible/private:collections.bzl", "significant_lines")  # buildifier: disable=bzl-visibility
-load("//ansible/private:run.bzl", "HERMETIC_PYTHON", "NOT_WINDOWS")  # buildifier: disable=bzl-visibility
+load("//ansible/private:run.bzl", "NOT_WINDOWS")  # buildifier: disable=bzl-visibility
 
 # bazel run @rules_ansible//tools:lock_collections -- requirements.yml collections.lock.json
 py_binary(
     name = "lock_collections",
     srcs = ["lock_collections.py"],
-    config_settings = HERMETIC_PYTHON,
-    legacy_create_init = 0,
     python_version = PYTHON_VERSION,
     target_compatible_with = NOT_WINDOWS,
     visibility = ["//visibility:public"],
@@ -31,7 +29,6 @@ py_test(
         "SAMPLE": json.encode(SAMPLE),
         "SIGNIFICANT_LINES": json.encode(significant_lines(SAMPLE)),
     },
-    legacy_create_init = 0,
     python_version = PYTHON_VERSION,
     target_compatible_with = NOT_WINDOWS,
     deps = [

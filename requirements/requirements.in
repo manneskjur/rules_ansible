@@ -1,4 +1,0 @@
-ansible-core==2.22.1
-ansible-lint==26.11.1
-# ansible-core 2.22.1 imports DSA keys, which later releases warn about on every run.
-cryptography<51

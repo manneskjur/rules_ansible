@@ -1,4 +1,6 @@
 # Settings for developing this ruleset. Modules that depend on it do not inherit them.
 common --lockfile_mode=error
+# For targets that no test or program of a set version depends on.
+common --@rules_py//py:python_version=3.13
 test --test_output=errors
 try-import %workspace%/.bazelrc.user

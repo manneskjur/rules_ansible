@@ -1,1 +1,20 @@
-exports_files(["lock.txt"])
+load("//ansible/private:bundled.bzl", "bundled_package")  # buildifier: disable=bzl-visibility
+
+exports_files([
+    "pyproject.toml",
+    "uv.lock",
+])
+
+[
+    bundled_package(
+        name = name,
+        package = "@rules_ansible_packages//" + name,
+        visibility = ["//:__subpackages__"],
+    )
+    for name in [
+        "ansible_core",
+        "ansible_lint",
+        "jinja2",
+        "pyyaml",
+    ]
+]

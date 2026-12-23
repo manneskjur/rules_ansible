@@ -7,7 +7,8 @@ def ansible_toolchain(name, ansible_core, ansible_lint = None, deps = [], tags =
     """A controller made of Python packages, usually from your own lock file.
 
     Register it in `MODULE.bazel` with `register_toolchains("//<package>:<name>")`.
-    The packages may come from any rules that provide rules_python's `PyInfo`.
+    The packages may come from any rules that provide the `PyInfo` of rules_py or
+    rules_python.
 
     Args:
       name: the toolchain's name.

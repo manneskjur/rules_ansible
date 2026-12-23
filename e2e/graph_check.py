@@ -42,17 +42,26 @@ with Workspace("graph") as workspace:
     # Bazel's own tools, so this builds only the libraries.
     resolver = "@rules_ansible//python/rules_ansible/resolver"
     controller = "@rules_ansible//ansible:current_lint"
-    for system, cpu, *targets in (
-        ("linux", "aarch64", resolver, controller),
-        ("linux", "x86_64", resolver, controller),
-        ("macos", "aarch64", resolver, controller),
-        ("macos", "x86_64", resolver, controller),
-        ("windows", "x86_64", resolver),
+    for system, cpu, libc, version, *targets in (
+        ("linux", "aarch64", "glibc", "2.28", resolver, controller),
+        ("linux", "x86_64", "glibc", "2.28", resolver, controller),
+        ("macos", "aarch64", "libsystem", "14.0", resolver, controller),
+        # cryptography has no wheel for it.
+        ("macos", "x86_64", "libsystem", "14.0", resolver),
+        ("windows", "x86_64", "msvc", "0.0", resolver),
     ):
         name = f"{system}_{cpu}"
         constraints = json.dumps([f"@platforms//os:{system}", f"@platforms//cpu:{cpu}"])
+        flags = json.dumps(
+            [
+                f"--@rules_py//py:platform_libc={libc}",
+                f"--@rules_py//py:platform_version={version}",
+            ]
+        )
         with (workspace.root / "lib/BUILD.bazel").open("a") as file:
-            file.write(f'\nplatform(name = "{name}", constraint_values = {constraints})\n')
+            file.write(
+                f'\nplatform(name = "{name}", constraint_values = {constraints}, flags = {flags})\n'
+            )
         completed = workspace.bazel("build", "--nobuild", f"--platforms=//lib:{name}", *targets)
         assert completed.returncode == 0, completed.stderr
 

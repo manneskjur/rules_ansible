@@ -1,27 +1,13 @@
-load("@aspect_rules_py//py:defs.bzl", "py_library")
-load("@rules_ansible//ansible:defs.bzl", "ansible_playbook", "ansible_tasks", "ansible_test")
+load("@rules_ansible//ansible:defs.bzl", "ansible_playbook", "ansible_tasks", "ansible_test", "ansible_tree")
 load("@rules_ansible//ansible:toolchain.bzl", "ansible_toolchain")
-load("@rules_python//python:defs.bzl", rules_python_library = "py_library")
-
-# aspect_rules_py's packages have a provider of its own. With the flag set in
-# .bazelrc, its libraries also provide the one rules_python shares.
-py_library(
-    name = "ansible_core",
-    deps = [
-        "@packages//ansible_core",
-        "@packages//mitogen",
-    ],
-)
-
-py_library(
-    name = "ansible_lint",
-    deps = ["@packages//ansible_lint"],
-)
+load("@rules_py//py:defs.bzl", "py_library", "py_test")
+load("@rules_python//python:defs.bzl", rules_python_library = "py_library", rules_python_test = "py_test")
 
 ansible_toolchain(
     name = "ansible",
-    ansible_core = ":ansible_core",
-    ansible_lint = ":ansible_lint",
+    ansible_core = "@packages//ansible_core",
+    ansible_lint = "@packages//ansible_lint",
+    deps = ["@packages//mitogen"],
 )
 
 ansible_test(
@@ -50,18 +36,18 @@ ansible_test(
     args = ["settings.yml"],
 )
 
-# Libraries of either rule set. aspect_rules_py's have their sources in PyInfo,
+# Libraries of either rule set. rules_py's have their sources in PyInfo,
 # not in their runfiles.
 py_library(
-    name = "from_aspect",
-    srcs = ["src/play/from_aspect.py"],
+    name = "from_rules_py",
+    srcs = ["src/play/from_rules_py.py"],
     imports = ["src/play"],
-    deps = [":below_aspect"],
+    deps = [":below_rules_py"],
 )
 
 py_library(
-    name = "below_aspect",
-    srcs = ["src/below/below_aspect.py"],
+    name = "below_rules_py",
+    srcs = ["src/below/below_rules_py.py"],
     imports = ["src/below"],
 )
 
@@ -95,7 +81,7 @@ ansible_playbook(
         ],
     },
     deps = [
-        ":from_aspect",
+        ":from_rules_py",
         ":from_rules_python",
     ],
 )
@@ -107,3 +93,27 @@ ansible_test(
     args = ["libraries.yml"],
     deps = [":libraries"],
 )
+
+# Tests of either rule set can import what the content and the controller do.
+ansible_tree(
+    name = "tree",
+    deps = [":libraries"],
+)
+
+[
+    test(
+        name = name,
+        srcs = ["imports_test.py"],
+        data = [":tree"],
+        main = "imports_test.py",
+        python_version = "3.13",
+        deps = [
+            ":tree",
+            "@rules_ansible//ansible:current",
+        ],
+    )
+    for name, test in {
+        "rules_py_test": py_test,
+        "rules_python_test": rules_python_test,
+    }.items()
+]

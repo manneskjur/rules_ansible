@@ -8,8 +8,10 @@ local_path_override(
     path = "../..",
 )
 
-bazel_dep(name = "rules_python", version = "2.5.2")
+bazel_dep(name = "rules_py", version = "2.0.0-rc1")
 
-python = use_extension("@rules_python//python/extensions:python.bzl", "python")
-python.defaults(python_version = "3.12")
-python.toolchain(python_version = "3.12")
+interpreters = use_extension("@rules_py//py:extensions.bzl", "python_interpreters")
+interpreters.toolchain(python_version = "3.12")
+use_repo(interpreters, "python_interpreters")
+
+register_toolchains("@python_interpreters//:all")

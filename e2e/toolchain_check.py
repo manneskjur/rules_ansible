@@ -34,6 +34,20 @@ with Workspace("toolchain") as workspace:
     assert help_text.returncode == 0, help_text.stderr
     workspace.replace("requirements.yml", "==5.0.0", "==6.0.0")
 
+    # The other Python that comes with the module. One without an interpreter says so.
+    module = workspace.root / "MODULE.bazel"
+    text = module.read_text()
+    controller = (
+        'controller = use_extension("@rules_ansible//ansible:extensions.bzl", "controller")\n'
+        'controller.python(version = "%s")\n'
+    )
+    module.write_text(text + controller % "3.14")
+    ran, _ = workspace.test("//:version_test")
+    assert ran == {"//:version_test"}, ran
+    module.write_text(text + controller % "3.15")
+    expect(workspace.fails("build", "//:version_test"), "No matching toolchains found")
+    module.write_text(text)
+
     # An archive that is not the locked one is refused.
     lock = "collections.lock.json"
     workspace.replace(lock, "2ce5d0f1", "00000000")

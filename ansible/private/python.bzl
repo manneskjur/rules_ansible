@@ -1,6 +1,6 @@
 """Chooses the Python version that Ansible's own targets run on."""
 
-# One that requirements/lock.txt has packages for.
+# One that requirements/uv.lock has packages for.
 _BUNDLED = "3.13"
 
 def _settings_impl(rctx):
@@ -34,7 +34,7 @@ controller = module_extension(
         "python": tag_class(
             attrs = {
                 "version": attr.string(
-                    doc = "A version that the registered toolchain's packages support, such as `3.12`. rules_python must have a toolchain for it.",
+                    doc = "A version that the registered toolchain's packages support, such as `3.12`. There must be an interpreter toolchain for it.",
                     mandatory = True,
                 ),
             },
