@@ -44,6 +44,21 @@ class ProgramsTest(unittest.TestCase):
         for name in ("ANSIBLE_ROLES_PATH", "ANSIBLE_LIBRARY", "ANSIBLE_REMOTE_TEMP"):
             self.assertNotIn(name, private)
         self.assertIn("ANSIBLE_INVENTORY", private)
+        config = self.config("[defaults]\nroles_path =\n")
+        self.assertNotIn("ANSIBLE_ROLES_PATH", programs.private_environment(self.root, {}, config))
+
+    def test_a_setting_that_a_later_release_adds_is_found(self):
+        definitions = {
+            "NEW": {
+                "default": '{{ ANSIBLE_HOME ~ "/new:/usr/share/ansible/new:/etc/ansible/new" }}',
+                "env": [{"name": "ANSIBLE_NEW"}],
+                "ini": [{"section": "new", "key": "path"}],
+            },
+            "OTHER": {"default": "~/.ansible", "env": [{"name": "ANSIBLE_OTHER"}]},
+            "NONE": {"default": None},
+        }
+        expected = programs.HostPaths(("ANSIBLE_NEW",), (("new", "path"),), ("new",))
+        self.assertEqual(programs.host_paths(definitions), [expected])
 
     def test_no_collections_means_none_at_all(self):
         settings = programs.collections_environment([], self.root)

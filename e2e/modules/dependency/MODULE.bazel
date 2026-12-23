@@ -1,0 +1,11 @@
+module(name = "dependency")
+
+bazel_dep(name = "rules_ansible")
+
+ansible = use_extension("@rules_ansible//ansible:extensions.bzl", "ansible")
+ansible.collections(
+    name = "dependency_collections",
+    lock = "//:collections.lock.json",
+    requirements = "//:requirements.yml",
+)
+use_repo(ansible, "dependency_collections")

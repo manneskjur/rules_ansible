@@ -77,9 +77,10 @@ def ansible_test(name, args, tool = "ansible-playbook", deps = [], srcs = [], ex
     The program sees only the files declared here, staged with fixed modes, an
     empty home directory and the collections in `deps`. It uses no `ansible.cfg`
     but `config`, and none of the inventories, roles and plugins that Ansible
-    looks for in `/etc/ansible` and `/usr/share/ansible`. Modules run under the toolchain's Python, unless the
-    inventory, a variable, `ANSIBLE_PYTHON_INTERPRETER` in `env` or a path in
-    `config` names another. The network is blocked where Bazel's sandbox can.
+    looks for in `/etc/ansible` and `/usr/share/ansible`. Modules run under the
+    toolchain's Python, unless the inventory, a variable,
+    `ANSIBLE_PYTHON_INTERPRETER` in `env` or a path in `config` names another.
+    The network is blocked where Bazel's sandbox can.
 
     Args:
       name: the target's name.

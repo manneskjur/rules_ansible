@@ -42,3 +42,9 @@ ansible_test(
     args = ["--version"],
     tool = "ansible-lint",
 )
+
+ansible_test(
+    name = "settings_test",
+    srcs = ["settings.yml"],
+    args = ["settings.yml"],
+)

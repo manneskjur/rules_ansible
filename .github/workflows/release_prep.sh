@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Writes rules_ansible-<tag>.tar.gz, with the version in its MODULE.bazel, and
-# prints the release notes. It needs GNU tar.
+# prints the release notes. It needs GNU tar and GITHUB_REPOSITORY.
 set -o errexit -o nounset -o pipefail
 
 tag=$1
@@ -28,7 +28,7 @@ archive_override(
     module_name = "rules_ansible",
     integrity = "$integrity",
     strip_prefix = "$prefix",
-    urls = ["https://github.com/manneskjur/rules_ansible/releases/download/$tag/$archive"],
+    urls = ["https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$archive"],
 )
 \`\`\`
 EOF

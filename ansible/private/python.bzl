@@ -16,17 +16,20 @@ _settings = repository_rule(
 def _controller_impl(module_ctx):
     version = _BUNDLED
     for module in module_ctx.modules:
-        if module.is_root:
-            if len(module.tags.python) > 1:
-                fail("`controller.python` can be given once")
-            for tag in module.tags.python:
-                version = tag.version
+        if not module.tags.python:
+            continue
+        if not module.is_root:
+            fail(("%s: only the root module can set `controller.python`. If it is for the module's own tests, " +
+                  "use `use_extension(..., dev_dependency = True)`.") % module.name)
+        if len(module.tags.python) > 1:
+            fail("`controller.python` can be given once")
+        version = module.tags.python[0].version
     _settings(name = "rules_ansible_settings", python_version = version)
     return module_ctx.extension_metadata(reproducible = True)
 
 controller = module_extension(
     implementation = _controller_impl,
-    doc = "Settings of the Ansible controller. Only the root module's count.",
+    doc = "Settings of the Ansible controller, for the root module.",
     tag_classes = {
         "python": tag_class(
             attrs = {

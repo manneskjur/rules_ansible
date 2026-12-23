@@ -62,6 +62,8 @@ def _run(options, find, collections: list[Path], arguments: list[str]) -> None:
 
 
 def _test(options, tree: Tree, find, collections: list[Path], arguments: list[str]) -> None:
+    if "ANSIBLE_CONFIG" in os.environ:
+        sys.exit("Name the `ansible.cfg` in `config`, not as ANSIBLE_CONFIG in `env`")
     scratch = Path(tempfile.mkdtemp(prefix="ansible-", dir=os.environ.get("TEST_TMPDIR")))
     stage = scratch / "workspace"
     if not tree.stage(find, stage):

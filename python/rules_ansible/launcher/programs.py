@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import configparser
 import importlib
+import importlib.util
 import locale
 import os
+import re
 import shlex
 import sys
-from collections.abc import Mapping, MutableMapping, Sequence
+from collections.abc import Iterable, Mapping, MutableMapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 #: Each program's entry point.
 PROGRAMS = {
@@ -27,35 +31,44 @@ PROGRAMS = {
 
 _INTERPRETER = "ANSIBLE_PYTHON_INTERPRETER"
 
-#: Settings that default to a place in /etc/ansible or /usr/share/ansible: the
-#: variable, the key in `ansible.cfg`, and a place below ANSIBLE_HOME instead.
-_HOST_PATHS = {
-    "ANSIBLE_INVENTORY": ("inventory", "hosts"),
-    "ANSIBLE_ROLES_PATH": ("roles_path", "roles"),
-    "ANSIBLE_LIBRARY": ("library", "plugins/modules"),
-    "ANSIBLE_MODULE_UTILS": ("module_utils", "plugins/module_utils"),
-    "ANSIBLE_DOC_FRAGMENT_PLUGINS": ("doc_fragment_plugins", "plugins/doc_fragments"),
-    **{
-        f"ANSIBLE_{kind.upper()}_PLUGINS": (f"{kind}_plugins", f"plugins/{kind}")
-        for kind in (
-            "action",
-            "become",
-            "cache",
-            "callback",
-            "cliconf",
-            "connection",
-            "filter",
-            "httpapi",
-            "inventory",
-            "lookup",
-            "netconf",
-            "strategy",
-            "terminal",
-            "test",
-            "vars",
-        )
-    },
-}
+#: A place on the host in a setting's default, such as `/usr/share/ansible/roles`.
+_HOST_PATH = re.compile(r"/(?:etc|usr/share)/(?:ansible/)?([\w./-]+)")
+
+
+@dataclass(frozen=True)
+class HostPaths:
+    """A setting of ansible-core whose default names places on the host."""
+
+    variables: tuple[str, ...]
+    #: Its (section, key) pairs in an `ansible.cfg`.
+    keys: tuple[tuple[str, str], ...]
+    #: The same places, relative to a directory that stands for the host's.
+    paths: tuple[str, ...]
+
+
+def host_paths(definitions: Mapping[str, Any]) -> list[HostPaths]:
+    """Find these settings in the definitions of ansible-core's `config/base.yml`."""
+    found = []
+    for definition in definitions.values():
+        paths = _HOST_PATH.findall(str(definition.get("default")))
+        variables = tuple(entry["name"] for entry in definition.get("env") or ())
+        if paths and variables:
+            keys = tuple((entry["section"], entry["key"]) for entry in definition.get("ini") or ())
+            found.append(HostPaths(variables, keys, tuple(dict.fromkeys(paths))))
+    return found
+
+
+def _definitions() -> dict[str, Any]:
+    """The setting definitions of the ansible-core that will run."""
+    import yaml  # Ansible brings it; `ansible_binary` has no use for it.
+
+    # Importing Ansible's own reader would fix the settings before they are made.
+    spec = importlib.util.find_spec("ansible")
+    if spec is None or not spec.submodule_search_locations:
+        sys.exit("The Ansible toolchain has no ansible-core")
+    path = Path(spec.submodule_search_locations[0]) / "config" / "base.yml"
+    loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+    return yaml.load(path.read_bytes(), Loader=loader)
 
 
 def collections_environment(directories: Sequence[Path], empty: Path) -> dict[str, str]:
@@ -78,21 +91,21 @@ def private_environment(
     ansible_home = home / ".ansible"
     ansible_home.mkdir(parents=True, exist_ok=True)
     (ansible_home / "hosts").touch()
-    paths = {name: (key, str(ansible_home / path)) for name, (key, path) in _HOST_PATHS.items()}
+    settings = {}
+    for setting in host_paths(_definitions()):
+        if not _is_set(setting.variables, setting.keys, environ, config):
+            value = os.pathsep.join(str(ansible_home / path) for path in setting.paths)
+            settings[setting.variables[0]] = value
     # By default modules are copied below the account's home, not `HOME`. The
     # target's shell expands this, so it is right for a remote host as well.
-    paths["ANSIBLE_REMOTE_TEMP"] = ("remote_tmp", "${HOME}/.ansible/tmp")
-    if "ANSIBLE_REMOTE_TMP" in environ:
-        del paths["ANSIBLE_REMOTE_TEMP"]
+    remote = ("ANSIBLE_REMOTE_TEMP", "ANSIBLE_REMOTE_TMP")
+    if not _is_set(remote, (("defaults", "remote_tmp"),), environ, config):
+        settings[remote[0]] = "${HOME}/.ansible/tmp"
     if config is None:
         # An empty file, so Ansible does not go on to look in /etc/ansible.
         config = scratch / "ansible.cfg"
         config.touch()
-    return {
-        name: path
-        for name, (key, path) in paths.items()
-        if name not in environ and not configured(config, key)
-    } | {
+    return settings | {
         "HOME": str(home),
         "XDG_CACHE_HOME": str(home / ".cache"),
         "ANSIBLE_HOME": str(ansible_home),
@@ -102,13 +115,26 @@ def private_environment(
     }
 
 
-def configured(config: Path | None, key: str) -> str:
-    """The value of a `[defaults]` setting in an `ansible.cfg`, read as Ansible reads it."""
+def _is_set(
+    variables: Sequence[str],
+    keys: Iterable[tuple[str, str]],
+    environ: Mapping[str, str],
+    config: Path | None,
+) -> bool:
+    """Whether the environment or an `ansible.cfg` has a setting, even an empty one."""
+    return any(name in environ for name in variables) or any(
+        configured(config, *key) is not None for key in keys
+    )
+
+
+def configured(config: Path | None, section: str, key: str) -> str | None:
+    """The value of a setting in an `ansible.cfg`, read as Ansible reads it."""
     if config is None:
-        return ""
+        return None
     parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=(";",))
     parser.read(config, encoding="utf-8")
-    return parser.get("defaults", key, fallback="").strip()
+    value = parser.get(section, key, fallback=None)
+    return None if value is None else value.strip()
 
 
 def choose_interpreter(environ: Mapping[str, str], config: Path | None) -> tuple[str | None, str]:
@@ -121,7 +147,7 @@ def choose_interpreter(environ: Mapping[str, str], config: Path | None) -> tuple
     """
     if value := environ.get(_INTERPRETER):
         return None, f"{value} (from {_INTERPRETER})"
-    value = configured(config, "interpreter_python")
+    value = configured(config, "defaults", "interpreter_python")
     if config is not None and value and not value.startswith("auto"):
         return None, f"{value} (from {config.name})"
     return sys.executable, f"{sys.executable} (the toolchain's; nothing names another)"

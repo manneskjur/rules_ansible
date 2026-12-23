@@ -211,8 +211,10 @@ bazel test //...
 (cd e2e/own_lock && bazel test //...)
 (cd e2e/graph && bazel test //...)
 (cd e2e/older_python && bazel test //...)
+(cd e2e/modules && bazel test //...)
 python3 e2e/toolchain_check.py
 python3 e2e/graph_check.py
+python3 e2e/modules_check.py
 ```
 
 To update the bundled packages, edit `requirements/requirements.in` and run:
