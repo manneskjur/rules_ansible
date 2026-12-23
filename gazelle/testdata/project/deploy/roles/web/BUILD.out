@@ -17,7 +17,7 @@ ansible_role(
             "files/www/a/b.html",
             "files/www/index.html",
             "//deploy:shared.tasks/first.yml",
-            "//lib:templates",
+            "//lib:templates.banner.j2",
             "@ansible_collections//:ansible.posix",
         ],
         "tasks/main.yml": [

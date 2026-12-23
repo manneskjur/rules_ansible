@@ -50,6 +50,20 @@ func TestIgnoredDirectories(t *testing.T) {
 	}
 }
 
+func TestBazelIgnore(t *testing.T) {
+	root := t.TempDir()
+	if found := bazelIgnored(root); len(found) > 0 {
+		t.Errorf("found %q without a .bazelignore", found)
+	}
+	text := "# a comment\r\n\r\n  a/b/  \r\n./c\nd"
+	if err := os.WriteFile(filepath.Join(root, ".bazelignore"), []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if found := bazelIgnored(root); !reflect.DeepEqual(found, []string{"a/b", "c", "d"}) {
+		t.Errorf("found %q", found)
+	}
+}
+
 func TestVisibility(t *testing.T) {
 	for _, one := range []struct {
 		allowed string

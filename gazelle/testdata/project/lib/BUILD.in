@@ -1,3 +1,4 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_tasks")
 load("@rules_python//python:defs.bzl", "py_library")
 
 py_library(
@@ -6,7 +7,7 @@ py_library(
     visibility = ["//visibility:public"],
 )
 
-filegroup(
+ansible_tasks(
     name = "templates",
     srcs = ["banner.j2"],
     visibility = ["//visibility:public"],

@@ -3,3 +3,8 @@
 - ansible.builtin.template: {src: "{{ which }}", dest: /etc/x}
 - ansible.builtin.include_role: {name: absent}
 - ansible.builtin.include_role: {name: web, tasks_from: absent}
+- ansible.builtin.template: {src: ../../../lib/banner.j2, dest: /etc/banner}
+- ansible.builtin.copy: {src: ../../../lib/one.txt, dest: /srv}
+- ansible.builtin.copy: {src: ../../../lib/many/, dest: /srv}
+- ansible.builtin.copy: {src: ../../../named/loose.txt, dest: /srv}
+- ansible.builtin.copy: {src: ../../../named/listed.txt, dest: /srv}

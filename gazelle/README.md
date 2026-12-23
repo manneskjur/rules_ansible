@@ -41,6 +41,10 @@ It works on Linux, macOS and Windows. It brings its own Python, and starts it in
 | A directory with `group_vars`, `host_vars`, or a file named `hosts` or `inventory`, below the playbooks | `ansible_inventory`, in the playbooks' package. `inventories/dev` becomes `inventories_dev` |
 | `galaxy.yml` | `ansible_collection` |
 
+A playbook inside a role, such as `tests/test.yml` or `molecule/default/converge.yml`, gets no rule. Ansible never loads those directories when it runs the role; only its test tools do.
+
+If a rule is removed and nothing else is left in its BUILD file, the file goes too, so that the directory belongs to the package above again.
+
 It fills in these attributes, and keeps them current:
 
 - **`edges`**. A file of another package is named by the target that its rule has for it, or else as a plain file. If its package has a `filegroup` with the file and doesn't export it, or not to this package, the label is that of the filegroup.
@@ -57,14 +61,17 @@ These are errors. The run names the file and line, and stops before it writes an
 - A literal file or role that doesn't exist.
 - A Python import of a plugin, module or program that no rule is known to have, unless the code catches the `ImportError`. Name the library with `# gazelle:resolve py`. If only the target host has it, put `# gazelle:ignore boto3` in the Python file, as for the Python extension.
 - A Python module that several rules have. Name one with `# gazelle:resolve py`.
+- An `ansible_playbook` with several `srcs` whose playbook is gone or is no playbook. One with a single file in `srcs` is removed.
 
-A reference that depends on the run needs a declaration, which only you can write. The run prints a warning with the text to paste, and goes on. Until you add it, the build of that target fails.
-
-It also warns of what Bazel or the check would refuse:
+So is what Bazel or the check would refuse in another package:
 
 - A target whose `visibility` leaves out the package that needs it.
-- A file that its package doesn't export. If there are several in a directory, a `filegroup` is shorter than `exports_files`.
-- A template, task or variables file of another package that refers to other files, if no Ansible target there has it. Add an `ansible_tasks` with the file in its `srcs`.
+- A file that its package doesn't export. If there are several in a directory, a `filegroup` is shorter than `exports_files`. A `default_visibility` is only that of the files that some rule names.
+- A template, task or variables file that refers to other files, if no Ansible target there has it. Add an `ansible_tasks` with the file in its `srcs`.
+
+If another extension writes that package for the first time in the same run, give it the visibility by its own directive, such as `# gazelle:python_visibility`.
+
+A reference that depends on the run needs a declaration, which only you can write. The run prints a warning with the text to paste, and goes on. Until you add it, the build of that target fails.
 
 The build checks some things that this extension can't see, because it doesn't fetch collections: a module of a collection may have moved, or may have an action plugin that needs a declaration.
 
@@ -92,9 +99,12 @@ In a role, `playbook_dir` is the nearest directory above it with a playbook or a
 `mode = "diff"` runs on the checkout. A test of your own that runs Gazelle in a sandbox has to give it everything that it reads. If something is missing, it isn't there for Gazelle either: without the YAML files it wants to delete the rules, and without other packages it reports the references into them. These are enough:
 
 - the BUILD files and Python sources of the repository, and `MODULE.bazel`,
-- the source tree of every package with Ansible content, and of every package that this content reads from.
+- the source tree of every package with Ansible content,
+- the roles and playbooks in the `data` of the test. They bring the files that their `edges` name in other packages.
 
-A `filegroup` in each of those packages with `srcs = glob(["**"])` has them. List the roles and playbooks in the `data` of the test, to bring what their `edges` name.
+A `filegroup` in each package with `srcs = glob(["**"])` has its source tree. Without the roles and playbooks in `data`, the test needs the source trees of the other packages that the content reads from too.
+
+A new reference into another package has no edge yet, so the test reports the file as missing although it is in the checkout. Run Gazelle in the checkout to add the edge.
 
 ## Beside the Python extension
 

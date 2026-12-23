@@ -12,6 +12,7 @@ my_role(
         "tasks/written.yml": ["//by:hand"],  # keep
     },
     runtime_paths = ["tasks/main.yml::{{ downloaded }}"],
+    visibility = ["//site:__pkg__"],
     deps = [
         "//plugins:needed",  # keep
     ],

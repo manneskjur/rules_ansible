@@ -64,6 +64,14 @@ func TestOutputs(t *testing.T) {
 					t.Errorf("%s has no golden file:\n%s", file, first[file])
 				}
 			}
+			for file := range files {
+				if name, ok := strings.CutSuffix(file, "BUILD.in"); ok {
+					_, isWanted := files[name+"BUILD.out"]
+					if _, isThere := first[name+"BUILD.bazel"]; isThere != isWanted {
+						t.Errorf("%sBUILD.bazel: is there: %v, has a golden file: %v", name, isThere, isWanted)
+					}
+				}
+			}
 			run(t, binary, root, fails)
 			for file, text := range builds(t, root) {
 				if text != first[file] {

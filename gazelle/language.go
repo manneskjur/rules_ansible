@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -47,8 +48,12 @@ type ansibleLang struct {
 	// hidden has the packages that use a target without being allowed to.
 	hidden map[string]map[string]bool
 	// unexported has the packages of files that others read but that they don't export.
-	unexported map[string]string
-	problems   map[string]problem
+	unexported map[string]unexported
+	// others has the rules that the extensions before this one wrote, by package.
+	others map[string][]*rule.Rule
+	// emptied are the BUILD files that have nothing left.
+	emptied  []string
+	problems map[string]problem
 	// failed stops the run before it writes anything.
 	failed bool
 	// unresolved counts the rules that Resolve hasn't seen yet.
@@ -66,7 +71,8 @@ func NewLanguage() language.Language {
 		targets:    map[string]*rule.Rule{},
 		defaults:   map[string][]string{},
 		hidden:     map[string]map[string]bool{},
-		unexported: map[string]string{},
+		unexported: map[string]unexported{},
+		others:     map[string][]*rule.Rule{},
 		problems:   map[string]problem{},
 	}
 }
@@ -169,7 +175,18 @@ func (l *ansibleLang) report(s *settings, p problem) {
 }
 
 // AfterResolvingDeps runs once the BUILD files are written, in spite of its name.
-func (l *ansibleLang) AfterResolvingDeps(context.Context) { l.finish() }
+func (l *ansibleLang) AfterResolvingDeps(context.Context) {
+	l.finish()
+	// An empty BUILD file would still keep its directory from the package above.
+	// It is only empty by now if this run writes files, not if it prints a diff.
+	for _, file := range l.emptied {
+		if text, err := os.ReadFile(file); err == nil && strings.TrimSpace(string(text)) == "" {
+			if err := os.Remove(file); err != nil {
+				log.Print(err)
+			}
+		}
+	}
+}
 
 // finish shows the problems. Gazelle has no hook between its last call of
 // Resolve and the first BUILD file that it writes, so the last call comes here.

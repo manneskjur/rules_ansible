@@ -1,4 +1,6 @@
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@rules_py//py:defs.bzl", "py_binary", "py_library", "py_test")
+load("//ansible/private:content.bzl", "PLUGIN_DIRECTORIES", "task_kind")  # buildifier: disable=bzl-visibility
 load("//ansible/private:run.bzl", "NOT_WINDOWS")  # buildifier: disable=bzl-visibility
 
 # It never imports Ansible, so it has its own interpreter and packages whatever
@@ -56,6 +58,55 @@ py_binary(
         "references_test",
     ]
 ]
+
+write_file(
+    name = "agreement",
+    out = "agreement.json",
+    content = [json.encode({
+        "plugin_directories": PLUGIN_DIRECTORIES,
+        "task_kinds": {
+            path: task_kind(path)
+            for path in [
+                directory + name + extension
+                for directory in [
+                    "",
+                    "files/",
+                    "tasks/",
+                    "tasks/files/",
+                    "tasks/templates/",
+                    "tasks/vars/",
+                    "templates/",
+                    "templates/more/",
+                    "vars/",
+                    "vars/more/",
+                ]
+                for name in [
+                    "a",
+                    "files",
+                    "templates",
+                    "vars",
+                ]
+                for extension in [
+                    "",
+                    ".j2",
+                    ".json",
+                    ".yaml",
+                    ".yml",
+                    ".yml.j2",
+                ]
+            ]
+        },
+    })],
+)
+
+py_test(
+    name = "agreement_test",
+    size = "small",
+    srcs = ["agreement_test.py"],
+    data = ["agreement.json"],
+    python_version = PYTHON_VERSION,
+    deps = [":resolver"],
+)
 
 # What ansible-core itself has and finds is the reference.
 [

@@ -7,6 +7,7 @@ import (
 
 	"github.com/bazelbuild/bazel-gazelle/label"
 	"github.com/bazelbuild/bazel-gazelle/rule"
+	bzl "github.com/bazelbuild/buildtools/build"
 )
 
 // target is a rule that others may depend on.
@@ -89,28 +90,43 @@ func (l *ansibleLang) see(s *settings, from, to label.Label) {
 		return
 	}
 	if one, ok := l.targets[key(to.Pkg, to.Name)]; ok && !(target{one, l.defaults[to.Pkg]}).isVisible(to.Pkg, from.Pkg) {
-		l.hide(from, label.New("", to.Pkg, to.Name))
+		l.hide(s, from, label.New("", to.Pkg, to.Name))
 	}
 }
 
-func (l *ansibleLang) hide(from, to label.Label) {
+func (l *ansibleLang) hide(s *settings, from, to label.Label) {
+	if s.validate == "none" {
+		return
+	}
 	name := to.String()
 	if l.hidden[name] == nil {
 		l.hidden[name] = map[string]bool{}
 	}
-	l.hidden[name]["//"+from.Pkg] = true
+	l.hidden[name]["//"+from.Pkg] = s.validate == "error"
 }
 
 // gather turns what was noted for many files or packages into one problem each.
 func (l *ansibleLang) gather() {
 	for _, name := range sortedKeys(l.hidden) {
+		level := "warning"
+		for _, isError := range l.hidden[name] {
+			if isError {
+				level, l.failed = "error", true
+			}
+		}
 		l.problems[fmt.Sprintf("%s: %s can't use this, because its `visibility` leaves that out", name, few(sortedKeys(l.hidden[name])))] =
-			problem{level: "warning"}
+			problem{level: level}
 	}
 	type place struct{ pkg, dir string }
-	files := map[place][]string{}
-	for file, pkg := range l.unexported {
+	files, levels := map[place][]string{}, map[place]string{}
+	for file, one := range l.unexported {
+		pkg := one.pkg
 		where := place{pkg, parent(file)}
+		if one.isError {
+			levels[where], l.failed = "error", true
+		} else if levels[where] == "" {
+			levels[where] = "warning"
+		}
 		files[where] = append(files[where], relative(pkg, file))
 	}
 	for where, names := range files {
@@ -128,9 +144,9 @@ func (l *ansibleLang) gather() {
 				" visibility = [\"//visibility:public\"])` to the BUILD file of //%s",
 				"//"+where.dir, few(names), glob, where.pkg)
 		}
-		l.problems[text] = problem{level: "warning"}
+		l.problems[text] = problem{level: levels[where]}
 	}
-	l.hidden, l.unexported = map[string]map[string]bool{}, map[string]string{}
+	l.hidden, l.unexported = map[string]map[string]bool{}, map[string]unexported{}
 }
 
 // few names the first of many.
@@ -139,4 +155,46 @@ func few(names []string) string {
 		return fmt.Sprintf("%s and %d more", strings.Join(names[:3], ", "), len(names)-3)
 	}
 	return strings.Join(names, ", ")
+}
+
+// unexported is a file that other packages read but can't.
+type unexported struct {
+	pkg     string
+	isError bool
+}
+
+// mentions says whether an attribute of a rule names a file, which gives the file
+// the default visibility of its package. A value that can't be read might.
+func (l *ansibleLang) mentions(pkg string, r *rule.Rule, name string) bool {
+	for _, attribute := range r.AttrKeys() {
+		value := r.Attr(attribute)
+		if contains(l1(l.tree.expand(pkg, value)), name) {
+			return true
+		}
+		found := false
+		bzl.Walk(value, func(one bzl.Expr, _ []bzl.Expr) {
+			switch one := one.(type) {
+			case *bzl.StringExpr:
+				found = found || strings.TrimPrefix(one.Value, ":") == name
+			case *bzl.Ident:
+				found = found || one.Name != "True" && one.Name != "False" && one.Name != "None" && one.Name != "glob" &&
+					!isArgument(value, one)
+			}
+		})
+		if found {
+			return true
+		}
+	}
+	return false
+}
+
+// isArgument says whether an identifier is the name of an argument, as in `glob(exclude = [])`.
+func isArgument(value bzl.Expr, name *bzl.Ident) bool {
+	found := false
+	bzl.Walk(value, func(one bzl.Expr, _ []bzl.Expr) {
+		if assign, ok := one.(*bzl.AssignExpr); ok && assign.LHS == bzl.Expr(name) {
+			found = true
+		}
+	})
+	return found
 }

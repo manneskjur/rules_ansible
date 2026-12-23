@@ -23,6 +23,8 @@ var launch string
 type server struct {
 	root    string
 	ignored []string
+	// Plugins are the names of the directories that ansible-core loads plugins from.
+	Plugins []string
 
 	command *exec.Cmd
 	input   io.WriteCloser
@@ -95,7 +97,7 @@ func (s *server) start() error {
 	if err := s.command.Start(); err != nil {
 		return err
 	}
-	return s.exchange(map[string]any{"root": s.root, "ignored": s.ignored}, &struct{}{})
+	return s.exchange(map[string]any{"root": s.root, "ignored": s.ignored}, s)
 }
 
 // call runs one command of the resolver.

@@ -1,3 +1,4 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_tasks")
 load("@rules_python//python:defs.bzl", "py_library")
 
 py_library(
@@ -6,9 +7,12 @@ py_library(
     visibility = ["//visibility:public"],
 )
 
-filegroup(
+ansible_tasks(
     name = "templates",
     srcs = ["banner.j2"],
+    edges = {
+        "banner.j2": [":shared.footer.j2"],
+    },
     visibility = ["//visibility:public"],
 )
 
@@ -29,4 +33,10 @@ filegroup(
     name = "secrets",
     srcs = ["secret.txt"],
     visibility = ["//deploy:__subpackages__"],
+)
+
+ansible_tasks(
+    name = "shared",
+    srcs = ["footer.j2"],
+    visibility = ["//visibility:public"],
 )

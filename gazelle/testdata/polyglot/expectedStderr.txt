@@ -1,2 +1,0 @@
-warning: //src/app: //ops, //ops/roles/worker can't use this, because its `visibility` leaves that out
-warning: src/app/run.py: other packages read this file, but its package doesn't export it. Add `exports_files(["run.py"])` to the BUILD file of //src/app

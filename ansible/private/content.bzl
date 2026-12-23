@@ -11,7 +11,29 @@ load(":resolver.bzl", "RESOLVER", "index_collection", "join", "run_resolver", "s
 
 # What a role loads whichever of its task files runs.
 _CONTEXT_FILES = ["defaults/main", "vars/main", "handlers/main", "meta/main", "meta/argument_specs"]
-_CONTEXT_DIRECTORIES = ["library/", "module_utils/", "lookup_plugins/", "filter_plugins/", "test_plugins/", "action_plugins/"]
+
+# `agreement_test` compares it with ansible-core's.
+PLUGIN_DIRECTORIES = [
+    "action_plugins",
+    "become_plugins",
+    "cache_plugins",
+    "callback_plugins",
+    "cliconf_plugins",
+    "connection_plugins",
+    "doc_fragments",
+    "filter_plugins",
+    "httpapi_plugins",
+    "inventory_plugins",
+    "library",
+    "lookup_plugins",
+    "module_utils",
+    "netconf_plugins",
+    "shell_plugins",
+    "strategy_plugins",
+    "terminal_plugins",
+    "test_plugins",
+    "vars_plugins",
+]
 _EXTENSIONS = [".yml", ".yaml", ".json", ""]
 
 _SupplyInfo = provider(
@@ -703,7 +725,7 @@ def ansible_role(
         for source, path in relative.items()
         if path in context_names or
            path.startswith(("defaults/main/", "vars/main/")) or
-           any([path.startswith(start) for start in _CONTEXT_DIRECTORIES])
+           path.partition("/")[0] in PLUGIN_DIRECTORIES and "/" in path
     ]
     main = [source for source, path in relative.items() if path in ["tasks/main" + e for e in _EXTENSIONS]]
     ansible_content(
@@ -789,8 +811,17 @@ def ansible_playbook(
         **kwargs,
     )
 
-def _task_kind(file):
-    """What a file beside task files holds, by its directory. `task_kind` in check.py says the same."""
+def task_kind(file):
+    """What a file beside task files holds, by its directory.
+
+    `agreement_test` compares it with check.py.
+
+    Args:
+      file: its path in the package.
+
+    Returns:
+      `tasks`, `vars`, `template`, or None for a plain file.
+    """
     directory = file.partition("/")[0]
     if directory == "templates":
         return "template" if file.endswith(".j2") else None
@@ -840,7 +871,7 @@ def ansible_tasks(
         dynamic = dynamic,
         edges = edges,
         entries = {name: srcs},
-        kinds = {file: _task_kind(file) for file in srcs if _task_kind(file)},
+        kinds = {file: task_kind(file) for file in srcs if task_kind(file)},
         roles_path = roles_path,
         runtime_paths = runtime_paths,
         supplies = supplies,

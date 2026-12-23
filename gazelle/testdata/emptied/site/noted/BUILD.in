@@ -1,0 +1,8 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_playbook")
+
+# Someone wrote this.
+
+ansible_playbook(
+    name = "first",
+    srcs = ["first.yml"],
+)

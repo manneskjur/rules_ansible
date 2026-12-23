@@ -156,7 +156,7 @@ def guess_content(path: str, role: str | None, file: File) -> str | None:
 def task_kind(name: str) -> str | None:
     """What a file of an `ansible_tasks` holds, by its path below the package.
 
-    `_task_kind` in content.bzl says the same.
+    `agreement_test` compares it with content.bzl.
     """
     directory = name.partition("/")[0] if "/" in name else ""
     if directory == "templates":

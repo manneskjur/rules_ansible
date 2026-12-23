@@ -6,10 +6,12 @@ CASES = [
     "collection",
     "crlf",
     "directive",
+    "emptied",
     "inventories",
     "maintained",
     "missing",
     "project",
+    "warned",
 ]
 
 go_library(

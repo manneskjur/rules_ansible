@@ -9,6 +9,7 @@ import (
 	"github.com/bazelbuild/bazel-gazelle/config"
 	"github.com/bazelbuild/bazel-gazelle/language"
 	"github.com/bazelbuild/bazel-gazelle/rule"
+	bzl "github.com/bazelbuild/buildtools/build"
 )
 
 // unit is what one rule describes: a role, a playbook, task files or an inventory.
@@ -63,13 +64,6 @@ type need struct {
 	Declare  string
 }
 
-// pluginDirectories are loaded from beside a playbook without a setting.
-var pluginDirectories = []string{
-	"action_plugins", "become_plugins", "cache_plugins", "callback_plugins", "connection_plugins",
-	"filter_plugins", "inventory_plugins", "library", "lookup_plugins", "module_utils",
-	"strategy_plugins", "test_plugins", "vars_plugins",
-}
-
 // contentDirectories hold what the playbooks beside them share.
 var contentDirectories = []string{"files", "handlers", "tasks", "templates", "vars"}
 
@@ -87,7 +81,12 @@ func (l *ansibleLang) GenerateRules(args language.GenerateArgs) language.Generat
 	}
 	if len(g.result.Gen) > 0 || len(args.OtherGen) > 0 {
 		l.tree.packages[args.Rel] = true
+	} else if g.isEmptied() {
+		// What is here belongs to the package above again.
+		l.tree.packages[args.Rel] = false
+		l.emptied = append(l.emptied, args.File.Path)
 	}
+	l.others[args.Rel] = args.OtherGen
 	return g.result
 }
 
@@ -97,11 +96,40 @@ func (g *generator) isPartOfCollection() bool {
 	return g.s.collection != "" && g.args.File == nil && isBelow(g.args.Rel+"/", join(g.s.collectionDir, "playbooks"))
 }
 
+// remove deletes a rule that describes nothing any more.
+func (g *generator) remove(r *rule.Rule) {
+	r.Delete()
+	g.removed++
+}
+
+// isEmptied says whether nothing is left of the BUILD file but loads of removed rules.
+func (g *generator) isEmptied() bool {
+	f := g.args.File
+	if g.removed == 0 || g.args.Rel == "" || g.removed < len(f.Rules) || len(f.Directives) > 0 {
+		return false
+	}
+	for _, load := range f.Loads {
+		for _, symbol := range load.Symbols() {
+			if _, ok := (*ansibleLang)(nil).Kinds()[symbol]; !ok {
+				return false
+			}
+		}
+	}
+	// Gazelle keeps comments, and one of its own is a statement too.
+	for _, statement := range f.File.Stmt {
+		if _, ok := statement.(*bzl.LoadStmt); ok && len(statement.Comment().Before)+len(statement.Comment().Suffix) > 0 {
+			return false
+		}
+	}
+	return len(f.File.Stmt) == len(f.Loads)+len(f.Rules)
+}
+
 type generator struct {
-	l      *ansibleLang
-	args   language.GenerateArgs
-	s      *settings
-	result language.GenerateResult
+	removed int
+	l       *ansibleLang
+	args    language.GenerateArgs
+	s       *settings
+	result  language.GenerateResult
 }
 
 // kindOf is the kind that a rule's own kind stands for, if `map_kind` replaced it.
@@ -249,7 +277,7 @@ func (g *generator) role(dir string, old *rule.Rule) {
 		if len(excluded) == 1 {
 			excluded = append(excluded, "**/__pycache__/**")
 		}
-		if contains(pluginDirectories, strings.Split(relative(dir, file), "/")[0]) {
+		if contains(l.server.Plugins, strings.Split(relative(dir, file), "/")[0]) {
 			u.python = append(u.python, file)
 		}
 	}
@@ -287,7 +315,7 @@ func (l *ansibleLang) packagesBelow(dir string) []string {
 func below(pkg string, names []string) []string {
 	found := []string{}
 	for _, name := range names {
-		if !strings.HasPrefix(name, "//") && !strings.HasPrefix(name, "@") {
+		if !isElsewhere(name) {
 			found = append(found, join(pkg, strings.TrimPrefix(name, ":")))
 		}
 	}
@@ -320,10 +348,17 @@ func (g *generator) project() {
 	rules := map[string]*rule.Rule{}
 	for _, old := range g.existing(playbookKind) {
 		listed := own(old)
-		if file := playbookOf(rel, old); file != "" && l.tree.isFile(file) {
+		file := playbookOf(rel, old)
+		switch {
+		case file == "" || old.ShouldKeep() && !l.tree.isFile(file) || g.isMade(relative(rel, file)):
+		case l.tree.isFile(file):
 			rules[file] = old
-		} else if file != "" && !old.ShouldKeep() && len(listed) <= 1 {
-			old.Delete()
+		case len(listed) <= 1:
+			g.remove(old)
+		default:
+			l.report(g.s, problem{"error", file, fmt.Sprintf(
+				"the ansible_playbook %q of //%s names this playbook, which doesn't exist. Remove that rule, or name another in `playbook`",
+				old.Name(), rel)})
 		}
 	}
 	here := l.tree.describe(rel)
@@ -332,10 +367,16 @@ func (g *generator) project() {
 		old := rules[file]
 		if old != nil && contains(here.Others, name) {
 			// It holds something else now, or always did.
-			if !old.ShouldKeep() && len(l.tree.expand(rel, old.Attr("srcs"))) <= 1 {
-				old.Delete()
-				delete(owned, file)
+			if old.ShouldKeep() {
+				continue
 			}
+			if len(l.tree.expand(rel, old.Attr("srcs"))) <= 1 {
+				g.remove(old)
+				delete(owned, file)
+				continue
+			}
+			l.report(g.s, problem{"error", file, fmt.Sprintf(
+				"this isn't a playbook, but the ansible_playbook %q says so. Remove that rule, or make it an `ansible_tasks`", old.Name())})
 			continue
 		}
 		if contains(here.Playbooks, name) || old != nil {
@@ -344,7 +385,7 @@ func (g *generator) project() {
 	}
 	hasConfig := here.Config != nil
 	extra := []string{}
-	for _, name := range pluginDirectories {
+	for _, name := range l.server.Plugins {
 		if contains(l.tree.read(rel).dirs, name) {
 			extra = append(extra, content(l.tree.below(join(rel, name), true))...)
 		}
@@ -405,7 +446,7 @@ func (g *generator) project() {
 	} else {
 		for _, one := range tasks {
 			if one.Name() == "shared" && !one.ShouldKeep() {
-				one.Delete()
+				g.remove(one)
 			}
 		}
 	}
@@ -461,17 +502,38 @@ func (g *generator) inRole(file string) bool {
 }
 
 // playbookOf is the playbook that a rule describes.
+// isMade says whether a name in this package is that of another rule, or of a file that one makes.
+func (g *generator) isMade(name string) bool {
+	made := func(rules []*rule.Rule) bool {
+		for _, r := range rules {
+			if r.Name() == name && kindOf(g.args.Config, r.Kind()) != playbookKind ||
+				r.AttrString("out") == name || contains(r.AttrStrings("outs"), name) {
+				return true
+			}
+		}
+		return false
+	}
+	return made(g.args.OtherGen) || g.args.File != nil && made(g.args.File.Rules)
+}
+
 func playbookOf(pkg string, r *rule.Rule) string {
-	if name := r.AttrString("playbook"); name != "" {
-		return join(pkg, name)
+	if name := r.AttrString("playbook"); name != "" && !isElsewhere(name) {
+		return join(pkg, strings.TrimPrefix(name, ":"))
 	}
 	srcs := r.AttrStrings("srcs")
 	for _, name := range srcs {
 		if len(srcs) == 1 || name == r.Name()+".yml" || name == r.Name()+".yaml" {
-			return join(pkg, name)
+			if isElsewhere(name) {
+				return ""
+			}
+			return join(pkg, strings.TrimPrefix(name, ":"))
 		}
 	}
 	return ""
+}
+
+func isElsewhere(name string) bool {
+	return strings.HasPrefix(name, "//") || strings.HasPrefix(name, "@")
 }
 
 func (g *generator) playbook(file string, old *rule.Rule, hasConfig bool, extra []string) *unit {
@@ -652,7 +714,7 @@ func (g *generator) inventories() {
 			}
 		}
 		if len(files) == 0 {
-			old.Delete()
+			g.remove(old)
 			continue
 		}
 		vars := below(rel, g.l.tree.expand(rel, old.Attr("vars")))
@@ -673,7 +735,7 @@ func (g *generator) inventoriesBelow(dir string) {
 	for _, name := range g.l.tree.read(dir).dirs {
 		child := join(dir, name)
 		if strings.HasPrefix(name, ".") || name == "group_vars" || name == "host_vars" || name == "roles" ||
-			contains(contentDirectories, name) || contains(pluginDirectories, name) || contains(g.s.rolesPath, child) ||
+			contains(contentDirectories, name) || contains(g.l.server.Plugins, name) || contains(g.s.rolesPath, child) ||
 			g.l.tree.isPackage(child) || g.isProject(child) {
 			continue
 		}

@@ -31,7 +31,10 @@ ansible_playbook(
 ansible_config(
     name = "config",
     src = "ansible.cfg",
-    plugins = ["plugins/callback/timing.py"],
+    plugins = [
+        "plugins/callback/timing.py",
+        "terminal_plugins/t.py",
+    ],
     visibility = ["//visibility:public"],
     deps = ["//lib:helpers"],
 )

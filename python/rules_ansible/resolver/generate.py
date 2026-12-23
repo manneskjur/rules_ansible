@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from rules_ansible.resolver import classify, paths
+from rules_ansible.resolver import classify, paths, routing
 from rules_ansible.resolver.check import (
     _BUILTIN,
     _COLLECTION_NAME,
@@ -513,7 +513,7 @@ def main() -> None:
         try:
             if server is None:
                 server = Server(request["root"], tuple(request.get("ignored", ())))
-                answer: dict[str, Any] = {}
+                answer: dict[str, Any] = {"plugins": routing.plugin_directories()}
             else:
                 answer = getattr(server, request.pop("command"))(request)
         except Exception:  # noqa: BLE001 - The other side shows it.

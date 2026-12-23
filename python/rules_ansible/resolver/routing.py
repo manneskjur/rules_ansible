@@ -1,4 +1,4 @@
-"""What ansible-core calls its own plugins, and where it sends the names that moved."""
+"""What ansible-core calls its own plugins, where it looks for others, and which names moved."""
 
 from __future__ import annotations
 
@@ -17,6 +17,8 @@ _KINDS = {"modules": "modules", "lookup": "lookup", "filter": "filter", "test": 
 
 def describe(ansible: Path) -> dict[str, Any]:
     """The table for the ansible-core in the directory `ansible`."""
+    from ansible.plugins import loader
+
     text = (ansible / "config" / "ansible_builtin_runtime.yml").read_text(encoding="utf-8")
     routing = yaml.safe_load(text)["plugin_routing"]
     moved: dict[str, dict[str, Any]] = {}
@@ -31,6 +33,10 @@ def describe(ansible: Path) -> dict[str, Any]:
             members = moved.setdefault(kind, {}).setdefault(collection, [])
             members.append(name if plugin == name else f"{name}={plugin}")
     return {
+        # Those that it loads from a role, or from beside a playbook.
+        "directories": sorted(
+            {one.subdir for _, one in loader.get_all_plugin_loaders() if one.subdir}
+        ),
         "modules": sorted(
             path.stem for path in (ansible / "modules").glob("*.py") if path.stem != "__init__"
         ),
@@ -50,6 +56,11 @@ def _table() -> dict[str, Any]:
 def modules() -> frozenset[str]:
     """The names of ansible-core's own modules."""
     return frozenset(_table()["modules"])
+
+
+def plugin_directories() -> list[str]:
+    """The directories of plugins and modules in a role or beside a playbook."""
+    return _table()["directories"]
 
 
 @functools.cache

@@ -140,9 +140,13 @@ func (l *ansibleLang) fileLabel(
 	}
 	if refers && pkg != from.Pkg {
 		name := relative(pkg, file)
-		l.report(u.settings, problem{"undeclared", file, fmt.Sprintf(
+		l.report(u.settings, problem{"error", file, fmt.Sprintf(
 			"//%s reads this file, which refers to others, and no target checks those. Add `ansible_tasks(name = \"shared\", srcs = [%q])`"+
 				" to the BUILD file of //%s", from.Pkg, name, pkg)})
+		// That target also settles who can use the file.
+		quiet := *u.settings
+		quiet.validate = "none"
+		return l.plainLabel(&quiet, from, pkg, file)
 	}
 	return l.plainLabel(u.settings, from, pkg, file)
 }
@@ -160,7 +164,11 @@ func (l *ansibleLang) plainLabel(s *settings, from label.Label, pkg, file string
 	if build := l.tree.build(pkg); build != nil {
 		rules = build.Rules
 	}
-	defaults := defaultVisibility(rules)
+	rules = append(rules[:len(rules):len(rules)], l.others[pkg]...)
+	defaults := l.defaults[pkg]
+	if found := defaultVisibility(rules); found != nil {
+		defaults = found
+	}
 	best, bestScore := label.NoLabel, 0
 	consider := func(one label.Label, isVisible bool, size int) {
 		// Exported files first, then the smallest group.
@@ -172,9 +180,10 @@ func (l *ansibleLang) plainLabel(s *settings, from label.Label, pkg, file string
 			best, bestScore = one, score
 		}
 	}
-	isExported := false
+	isExported, isMentioned := false, false
 	for _, r := range rules {
 		rule := target{r, defaults}
+		isMentioned = isMentioned || defaults != nil && l.mentions(pkg, r, name)
 		switch r.Kind() {
 		case "exports_files":
 			values := r.Args()
@@ -191,18 +200,18 @@ func (l *ansibleLang) plainLabel(s *settings, from label.Label, pkg, file string
 			}
 		}
 	}
-	// A default visibility is also that of the files that nothing exports.
-	if !isExported && defaults != nil {
+	// A default visibility is also that of the files that a rule names.
+	if !isExported && isMentioned {
 		consider(to, allows(defaults, pkg, from.Pkg), 0)
 	}
 	if best == label.NoLabel {
 		if s.validate != "none" {
-			l.unexported[file] = pkg
+			l.unexported[file] = unexported{pkg, s.validate == "error"}
 		}
 		return to.String()
 	}
-	if bestScore > 1<<30 && s.validate != "none" {
-		l.hide(from, best)
+	if bestScore > 1<<30 {
+		l.hide(s, from, best)
 	}
 	return best.String()
 }

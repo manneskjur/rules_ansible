@@ -30,6 +30,18 @@ ansible_playbook(
     visibility = ["//visibility:private"],
 )
 
+genrule(
+    name = "make",
+    outs = ["made.yml"],
+    cmd = "echo > $@",
+)
+
+# No file, but another rule makes it.
+ansible_playbook(
+    name = "made_playbook",
+    srcs = ["made.yml"],
+)
+
 ansible_playbook(
     name = "all",
     srcs = [
