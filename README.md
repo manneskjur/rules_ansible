@@ -116,6 +116,8 @@ ansible_test(
 
 `web.context` is what the role loads whichever task file runs: its main defaults, vars, handlers and meta, and its plugins. Two roles may run each other's task files, as long as no task file ends up needing itself. If one does, Bazel reports the cycle.
 
+`bazel query 'tests(rdeps(//..., //roles/web:tasks/install.yml))'` lists the tests that an edit of a file reruns.
+
 ### Edges are checked
 
 Each build compares `edges` with the content, in the order that ansible-core searches for files. It fails, with the file and line, on a file that is read but not listed, a listed label that nothing refers to, and an include that names no file.
@@ -133,6 +135,8 @@ Declare what it can't work out. The error message gives the text to copy:
     caller_supplied = ["tasks/render.yml::{{ item.template }}"],
 ```
 
+A declaration settles only what the check can't. If a loop has both literal names and a variable, the literal ones are still checked. A literal name that no file has is declared by itself, as in `"tasks/main.yml::{{ role_path }}/out.json"` for a file that a task writes.
+
 The caller of a role with `caller_supplied` names the files. A playbook that leaves one out doesn't build.
 
 ```starlark
@@ -145,9 +149,9 @@ ansible_playbook(
 )
 ```
 
-If a variable holds a directory of the repository, name it in `anchors`, as in `anchors = {"repo_root": ""}`. The build then follows `{{ repo_root }}/files/x`.
+If a variable holds a directory of the repository, name it in `anchors`, as in `anchors = {"repo_root": ""}`. The build then follows `{{ repo_root }}/files/x`. A path joined to an anchor, `role_path` or `playbook_dir` counts wherever it appears, command lines and templates included. A directory counts as every file in it. The anchor alone doesn't count.
 
-`data` adds what a target needs without referring to it. The check doesn't look for a reason.
+`data` adds what a target needs without referring to it. The check doesn't look for a reason. A `py_library` there brings its dependencies and data, and an `ansible_test` can import it, so a role can name the libraries that its own plugins use.
 
 Encrypted files are staged as they are. Nothing here decrypts them or needs a password.
 

@@ -3,7 +3,7 @@
 load("@rules_python//python:defs.bzl", "PyInfo")
 load("@rules_python//python/api:api.bzl", "py_common")
 load("//ansible:providers.bzl", "AnsibleInfo")
-load(":content.bzl", "infos_and_files", "merge_ansible_infos", "require_met", "supply", "supply_targets")
+load(":content.bzl", "ansible_infos", "merge_ansible_infos", "require_met", "supply", "supply_targets")
 
 def _runfile(file, workspace):
     return file.short_path[3:] if file.short_path.startswith("../") else workspace + "/" + file.short_path
@@ -13,10 +13,9 @@ def _root(root):
 
 def _ansible_tree_impl(ctx):
     config = [ctx.attr.config] if ctx.attr.config else []
-    infos, files = infos_and_files(ctx.attr.deps + config)
     info = merge_ansible_infos(
-        infos,
-        files = ctx.files.srcs + ctx.files.executables + files,
+        ansible_infos(ctx.attr.deps + ctx.attr.srcs + config),
+        files = ctx.files.executables,
         executables = ctx.files.executables,
     )
     info = supply(info, ctx.attr.supplies)
@@ -26,6 +25,10 @@ def _ansible_tree_impl(ctx):
     def runfile(file):
         return _runfile(file, workspace)
 
+    # A library's own packages stay importable where Bazel puts them.
+    def own_runfile(file):
+        return None if file.short_path.startswith("../") else _runfile(file, workspace)
+
     def collections_directory(file):
         return _runfile(file, workspace).partition("/ansible_collections/")[0]
 
@@ -33,16 +36,17 @@ def _ansible_tree_impl(ctx):
     lines.set_param_file_format("multiline")
     lines.add(workspace, format = "workspace\t%s")
     lines.add_all(info.files, map_each = runfile, format_each = "file\t%s", allow_closure = True)
+    lines.add_all(info.runfiles, map_each = own_runfile, format_each = "file\t%s", allow_closure = True)
     lines.add_all(info.executables, map_each = runfile, format_each = "executable\t%s", allow_closure = True)
     lines.add_all(info.collections, map_each = collections_directory, format_each = "collections\t%s", uniquify = True, allow_closure = True)
     lines.add_all(info.roots, map_each = _root, format_each = "root\t%s")
     manifest = ctx.actions.declare_file(ctx.label.name + ".tree")
     ctx.actions.write(manifest, lines)
     libraries = [target for target in config if PyInfo in target]
-    runfiles = ctx.runfiles([manifest], transitive_files = depset(transitive = [info.files, info.collections]))
+    runfiles = ctx.runfiles([manifest], transitive_files = depset(transitive = [info.files, info.collections, info.runfiles]))
     return [
         info,
-        py_common.get(ctx).merge_py_infos([target[PyInfo] for target in libraries]),
+        py_common.get(ctx).merge_py_infos([target[PyInfo] for target in libraries] + info.python.to_list()),
         DefaultInfo(
             files = depset([manifest]),
             runfiles = runfiles.merge_all([target[DefaultInfo].default_runfiles for target in libraries]),

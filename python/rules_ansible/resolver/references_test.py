@@ -34,7 +34,9 @@ class ReferencesTest(unittest.TestCase):
         self.assertEqual(
             self.include('"{% if x %}a{% else %}b{% endif %}.yml"'), ["a.yml", "b.yml"]
         )
-        self.assertIsNone(self.include("\"{{ 'a.yml' if x else y }}\""))
+        # Declaring the unknown branch must leave the known one checked.
+        text = "- include_tasks: \"{{ 'a.yml' if x else y }}\""
+        self.assertEqual(self.names(text), [("tasks", ["a.yml"]), ("tasks", None)])
 
     def test_a_lookup_in_a_literal_dictionary(self):
         value = "\"{{ {'Linux': 'posix.yml', 'Windows': 'windows.yml'}[ansible_facts.system] }}\""
@@ -104,6 +106,78 @@ class ReferencesTest(unittest.TestCase):
         self.assertEqual(
             self.names(text, anchors=["repo_root"]), [("file", ["|repo_root|/tools/a"])]
         )
+
+    def test_an_anchored_path_counts_wherever_it_is(self):
+        cases = {
+            "command: {argv: [python3, '{{ role_path }}/files/t.py']}": ["|role_path|/files/t.py"],
+            "shell: cd /x && sh {{ role_path }}/files/a.sh>out; {{ role_path }}/files/b.sh": [
+                "|role_path|/files/a.sh",
+                "|role_path|/files/b.sh",
+            ],
+            "command: x --config=@{{ role_path }}/files/a.json": ["|role_path|/files/a.json"],
+            "command: x {{ role_path }}/files/t-{{ y }}.sh": ["|role_path|/files/t-*.sh"],
+            "command: x {{ role_path }}/files/t-$name.sh": ["|role_path|/files/t-*.sh"],
+            "command: x {{ role_path }}/files/*.d": ["|role_path|/files/*.d"],
+            "command: x {{ role_path }}/files/{{ y }}": None,
+            "command: x {{ role_path | dirname }}/b/files/c": ["|role_path|/../b/files/c"],
+            "debug: {msg: 'Edit {{ role_path }}/files/a.txt.'}": ["|role_path|/files/a.txt"],
+            "debug: {msg: \"{{ (role_path ~ '/files/a.json') | custom }}\"}": [
+                "|role_path|/files/a.json"
+            ],
+            "debug: {msg: \"{{ [role_path, 'files', 'a'] | path_join | custom }}\"}": [
+                "|role_path|/files/a"
+            ],
+            "debug: {msg: \"{{ lookup('pipe', role_path + '/files/a.sh') }}\"}": [
+                "|role_path|/files/a.sh"
+            ],
+            "stat: {path: '{{ item }}/a'}\n  loop: ['{{ role_path }}/files']": [
+                "|role_path|/files/a",
+                "|role_path|/files",
+            ],
+            "copy: {src: '{{ role_path }}/files/a', dest: /b, remote_src: true}": [
+                "|role_path|/files/a"
+            ],
+            "command: git -C {{ role_path }} status": [],
+            "command: git -C {{ role_path }}/.. status": [],
+            "command: x {{ role_path }}-old/files": [],
+        }
+        for task, expected in cases.items():
+            with self.subTest(task):
+                found = [names for _, names in self.names(f"- {task}")]
+                if expected is None:
+                    self.assertEqual(found, [None])
+                else:
+                    self.assertCountEqual([n for names in found for n in names], expected)
+
+    def test_an_anchored_path_is_counted_once(self):
+        for task in (
+            "copy: {src: '{{role_path}}/files/{{x}}', dest: /b}",
+            "script: '{{ role_path }}/files/{{ x }} --flag'",
+            "include_tasks: '{{ role_path }}/tasks/{{ x }}'",
+            "include_role: {name: '{{ playbook_dir }}/roles/{{ x }}'}",
+            "debug: {msg: \"{{ lookup('file', role_path ~ '/files/' ~ x) }}\"}",
+        ):
+            with self.subTest(task):
+                self.assertEqual([names for _, names in self.names(f"- {task}")], [None])
+
+    def test_an_anchored_path_in_a_template(self):
+        text = "#!/bin/sh\n{% if x %}\nexec {{ playbook_dir }}/bin/a \\\n  {{ role_path }}/b\n{% endif %}\n"
+        self.assertEqual(
+            [(r.line, r.text, show(r.names[0])) for r in extract("template", text)],
+            [
+                (3, "{{ playbook_dir }}/bin/a", "|playbook_dir|/bin/a"),
+                (4, "{{ role_path }}/b", "|role_path|/b"),
+            ],
+        )
+
+    def test_remote_src_of_each_item(self):
+        text = """
+            - copy: {src: "{{ item.src }}", dest: /x, remote_src: "{{ item.remote }}"}
+              loop:
+                - {src: "{{ built }}", remote: true}
+                - {src: a.conf, remote: false}
+        """
+        self.assertEqual(self.names(text), [("file", ["a.conf"])])
 
     def test_what_modules_read(self):
         cases = {

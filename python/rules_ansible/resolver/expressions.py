@@ -30,7 +30,7 @@ UNKNOWN = _Unknown()
 ENVIRONMENT = jinja2.Environment(extensions=["jinja2.ext.do", "jinja2.ext.loopcontrols"])
 _SETTINGS = re.compile(r"^#jinja2:([^\n]*)\n")
 #: Filters that change neither a path nor a list of them.
-_TRANSPARENT = {"string", "trim", "list", "unique", "mandatory", "sort"}
+_TRANSPARENT = {"string", "trim", "list", "unique", "mandatory", "sort", "realpath"}
 
 
 def template_environment(text: str) -> tuple[jinja2.Environment, str]:
@@ -277,6 +277,14 @@ def _filter(node: nodes.Filter, scope: Scope, seen: tuple[str, ...]) -> Iterator
     elif name == "path_join":
         for value in values:
             yield "/".join(map(_string, value)) if isinstance(value, list) else UNKNOWN
+    elif name == "dirname":
+        for value in values:
+            if not isinstance(value, str):
+                yield UNKNOWN
+            elif value.endswith(ANCHOR):
+                yield value + "/.."
+            else:
+                yield value.rpartition("/")[0]
     elif name == "basename":
         for value in values:
             yield value.rpartition("/")[2] if isinstance(value, str) else UNKNOWN

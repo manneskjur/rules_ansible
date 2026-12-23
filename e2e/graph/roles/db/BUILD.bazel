@@ -6,6 +6,8 @@ ansible_role(
         ["**"],
         exclude = ["BUILD.bazel"],
     ),
+    # What filter_plugins/whisper.py imports.
+    data = ["//lib:quiet"],
     # web's tasks/register.yml runs this role's tasks/listen.yml. The roles need
     # each other, but no task file needs itself.
     edges = {

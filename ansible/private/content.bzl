@@ -39,26 +39,30 @@ def merge_ansible_infos(infos, files = [], executables = [], roots = [], unmet =
         files = depset(files, transitive = [i.files for i in infos]),
         executables = depset(executables, transitive = [i.executables for i in infos]),
         collections = depset(transitive = [i.collections for i in infos]),
+        python = depset(transitive = [i.python for i in infos]),
         roots = depset(roots, transitive = [i.roots for i in infos]),
+        runfiles = depset(transitive = [i.runfiles for i in infos]),
         unmet = sorted(keys),
     )
 
-def infos_and_files(targets):
-    """Splits targets into Ansible ones and others.
+def ansible_infos(targets):
+    """The AnsibleInfo of each target, with what others need when they run.
 
     Args:
       targets: the targets of an attribute.
 
     Returns:
-      The AnsibleInfo of each Ansible target, and the files of the others.
+      A list of AnsibleInfo.
     """
-    infos, files = [], []
-    for target in targets:
-        if AnsibleInfo in target:
-            infos.append(target[AnsibleInfo])
-        else:
-            files.extend(target[DefaultInfo].files.to_list())
-    return infos, files
+    infos = [target[AnsibleInfo] for target in targets if AnsibleInfo in target]
+    others = [target for target in targets if AnsibleInfo not in target]
+    if others:
+        infos.append(AnsibleInfo(
+            files = depset(transitive = [target[DefaultInfo].files for target in others]),
+            python = depset([target[PyInfo] for target in others if PyInfo in target]),
+            runfiles = depset(transitive = [target[DefaultInfo].default_runfiles.files for target in others]),
+        ))
+    return infos
 
 def supply(info, supplies):
     """Settles the unmet references that `supplies` has files for.
@@ -78,7 +82,9 @@ def supply(info, supplies):
         files = merged.files,
         executables = merged.executables,
         collections = merged.collections,
+        python = merged.python,
         roots = merged.roots,
+        runfiles = merged.runfiles,
         unmet = [key for key in merged.unmet if key not in settled],
     )
 
@@ -91,8 +97,7 @@ def require_met(label, info):
         ))
 
 def _supply_impl(ctx):
-    infos, files = infos_and_files(ctx.attr.files)
-    return [_SupplyInfo(key = ctx.attr.key, info = merge_ansible_infos(infos, files))]
+    return [_SupplyInfo(key = ctx.attr.key, info = merge_ansible_infos(ansible_infos(ctx.attr.files)))]
 
 _supply = rule(
     implementation = _supply_impl,
@@ -152,7 +157,7 @@ def _unit_impl(ctx):
             for attribute in ["caller_supplied", "dynamic", "runtime_paths"]
         },
         edges = {prefix + file: labels for file, labels in ctx.attr.edges.items()},
-        files = [_path(file) for file in ctx.files.srcs],
+        files = [prefix + file for file in ctx.attr.files],
         is_role = ctx.attr.is_role,
         kinds = {prefix + file: kind for file, kind in ctx.attr.kinds.items()},
         own = {label: [prefix + file for file in files] for label, files in ctx.attr.own.items()},
@@ -167,12 +172,13 @@ _unit = rule(
         "collection": attr.string(),
         "dynamic": attr.string_list(),
         "edges": attr.string_list_dict(),
+        # Names, not labels: a target depends on the unit, but not on every file in it.
+        "files": attr.string_list(),
         "is_role": attr.bool(),
         "kinds": attr.string_dict(),
         "own": attr.string_list_dict(),
         "role": attr.string(),
         "runtime_paths": attr.string_list(),
-        "srcs": attr.label_list(allow_files = True),
     },
 )
 
@@ -249,10 +255,9 @@ def _check(ctx):
     return marker
 
 def _content_impl(ctx):
-    infos, files = infos_and_files(ctx.attr.reads)
     info = merge_ansible_infos(
-        infos,
-        files = ctx.files.srcs + files,
+        ansible_infos(ctx.attr.reads),
+        files = ctx.files.srcs,
         executables = ctx.files.executables,
         unmet = ["//%s:%s" % (ctx.label.package, key) for key in ctx.attr.caller_supplied],
     )
@@ -264,7 +269,7 @@ def _content_impl(ctx):
         info,
         AnsibleEntryInfo(files = ctx.files.entries, role = ctx.attr.role or None, context = ctx.attr.context),
         AnsibleCollectionInfo(names = depset(transitive = collections)),
-        DefaultInfo(files = depset(ctx.files.entries), runfiles = ctx.runfiles(transitive_files = info.files)),
+        DefaultInfo(files = depset(ctx.files.entries), runfiles = ctx.runfiles(transitive_files = depset(transitive = [info.files, info.runfiles]))),
         OutputGroupInfo(_validation = depset([_check(ctx)])),
     ]
 
@@ -392,12 +397,12 @@ def ansible_content(
 
     _unit(
         name = name + ".unit",
-        srcs = srcs,
         anchors = anchors,
         caller_supplied = caller_supplied,
         collection = collection,
         dynamic = dynamic.keys(),
         edges = edges,
+        files = srcs,
         is_role = role != None,
         kinds = kinds,
         own = own,
@@ -481,7 +486,7 @@ def ansible_role(
       caller_supplied: references whose files the caller names in its `supplies`.
       supplies: `//<package>:<file>::<reference>` of a role this one runs -> the files it reads for this role.
       executables: the members of `srcs` to stage with mode 0755.
-      data: files or Ansible targets that every file of the role needs, though none refers to them.
+      data: files, Python libraries or Ansible targets that every file of the role needs, though none refers to them. A library's imports reach the controller of an `ansible_test`.
       anchors: variable -> the workspace directory it holds, for paths such as `{{ repo_root }}/files/x`. `role_path` is known. `playbook_dir` can be given.
       collection: the collection the role belongs to, as `<namespace>.<name>`.
       **kwargs: `tags`, `testonly` and `visibility` of every target.
@@ -674,7 +679,7 @@ def _ansible_collection_impl(ctx):
     return [
         info,
         AnsibleCollectionInfo(names = depset([name], transitive = [d[AnsibleCollectionInfo].names for d in ctx.attr.deps])),
-        DefaultInfo(files = depset(ctx.files.srcs), runfiles = ctx.runfiles(transitive_files = info.files)),
+        DefaultInfo(files = depset(ctx.files.srcs), runfiles = ctx.runfiles(transitive_files = depset(transitive = [info.files, info.runfiles]))),
     ]
 
 ansible_collection = rule(
@@ -699,7 +704,7 @@ lists beside the collection.""",
 
 def _ansible_config_impl(ctx):
     info = merge_ansible_infos(
-        [dep[AnsibleInfo] for dep in ctx.attr.data if AnsibleInfo in dep],
+        ansible_infos(ctx.attr.data),
         files = [ctx.file.src] + ctx.files.plugins,
     )
     collections = [d[AnsibleCollectionInfo].names for d in ctx.attr.data if AnsibleCollectionInfo in d]
@@ -709,7 +714,7 @@ def _ansible_config_impl(ctx):
         py_common.get(ctx).merge_py_infos([dep[PyInfo] for dep in ctx.attr.deps]),
         DefaultInfo(
             files = depset([ctx.file.src]),
-            runfiles = ctx.runfiles(transitive_files = info.files).merge_all(
+            runfiles = ctx.runfiles(transitive_files = depset(transitive = [info.files, info.runfiles])).merge_all(
                 [dep[DefaultInfo].default_runfiles for dep in ctx.attr.deps],
             ),
         ),

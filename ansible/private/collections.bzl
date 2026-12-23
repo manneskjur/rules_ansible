@@ -9,7 +9,7 @@ _DEFAULT_HUB = "ansible_collections"
 def _fetched_collection_impl(ctx):
     files = depset(ctx.files.srcs, transitive = [d[AnsibleInfo].collections for d in ctx.attr.deps])
     return [
-        AnsibleInfo(collections = files, executables = depset(), files = depset(), roots = depset(), unmet = []),
+        AnsibleInfo(collections = files),
         AnsibleCollectionInfo(names = depset(
             [ctx.attr.collection] if ctx.attr.collection else [],
             transitive = [d[AnsibleCollectionInfo].names for d in ctx.attr.deps],

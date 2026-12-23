@@ -54,6 +54,45 @@ class CheckTest(unittest.TestCase):
         problems = self.check({"roles/a/tasks/main.yml": ""}, dynamic={key})
         self.assertIn("remove it from `dynamic`", problems[0])
 
+    def test_a_declaration_leaves_the_rest_checked(self):
+        task = "- copy: {src: '{{ item }}', dest: /x}\n  loop: "
+        files = {
+            "roles/a/tasks/main.yml": f"{task}['{{{{ built }}}}']\n{task}[a, gone]\n",
+            "roles/a/files/a": "",
+        }
+        key = "roles/a/tasks/main.yml::{{ item }}"
+        problems = self.check(files, runtime_paths={key})
+        self.assertEqual(len(problems), 2)
+        self.assertIn("main.yml:3: reads roles/a/files/a, which is not in its `edges`", problems[0])
+        self.assertIn("main.yml:3: '{{ item }}' names gone", problems[1])
+        self.assertEqual(
+            self.check(files, runtime_paths={key, "roles/a/tasks/main.yml::gone"}), problems[:1]
+        )
+
+    def test_a_declaration_can_narrow_a_name_with_an_unknown_part(self):
+        files = {
+            "roles/a/tasks/main.yml": "- include_tasks: os/{{ os }}.yml",
+            "roles/a/tasks/os/a.yml": "",
+        }
+        key = "roles/a/tasks/main.yml::os/{{ os }}.yml"
+        self.assertEqual(self.check(files, dynamic={key}), [])
+
+    def test_a_declaration_that_settles_nothing(self):
+        files = {
+            "roles/a/tasks/main.yml": "- copy: {src: a, dest: /x}",
+            "roles/a/files/a": "",
+        }
+        edges = {"roles/a/tasks/main.yml": own("roles/a/files/a")}
+        (problem,) = self.check(files, edges, runtime_paths={"roles/a/tasks/main.yml::a"})
+        self.assertIn("nothing needs", problem)
+
+    def test_a_path_that_a_play_writes(self):
+        files = {"roles/a/tasks/main.yml": "- file: {path: '{{ role_path }}/out', state: touch}"}
+        (problem,) = self.check(files)
+        key = "roles/a/tasks/main.yml::{{ role_path }}/out"
+        self.assertIn(f"declare {key!r} in `runtime_paths`", problem)
+        self.assertEqual(self.check(files, runtime_paths={key}), [])
+
     def test_precedence_follows_ansible(self):
         files = {
             "roles/a/tasks/sub/main.yml": "- import_tasks: x.yml",

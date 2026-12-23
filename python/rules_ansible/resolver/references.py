@@ -163,12 +163,34 @@ def is_host_path(name: str) -> bool:
     return name.startswith(("/", "~")) or bool(re.match(r"[a-z][a-z0-9+.-]*://", name))
 
 
+#: An anchor joined to a path, up to where a command line or a sentence ends the path.
+_ANCHORED = re.compile(f"{ANCHOR}[^{ANCHOR}]*{ANCHOR}/[^\\s'\"`;|&()<>,=:]*")
+_SEPARATORS = re.compile("([\\s'\"`;|&()<>,=:]+)")
+_SHELL_VARIABLE = re.compile(r"\$(\w+|\{[^}]*\})")
+
+
+def anchored_paths(value: Any) -> list[str]:
+    """The paths below an anchor that a text mentions. An anchor alone is none."""
+    if not isinstance(value, str):
+        return []
+    found = []
+    for path in _ANCHORED.findall(value):
+        path = _SHELL_VARIABLE.sub(WILD, path)
+        path = re.sub(r"(?<=\w)\.$", "", path)  # The end of a sentence.
+        parts = path.rpartition(ANCHOR)[2].split("/")
+        if any(part not in ("", ".", "..") for part in parts):
+            found.append(path)
+    return found
+
+
 @dataclass
 class _Context:
     scope: Scope
     line: int
     folder: str = "files"
     content: str | None = None
+    #: The loop's variable, if its values are known.
+    loop: str | None = None
 
 
 class Extractor:
@@ -178,6 +200,9 @@ class Extractor:
         self.path = path
         self.anchors = frozenset(anchors) | {"role_path", "playbook_dir"}
         self.references: list[Reference] = []
+        #: What a module, an include or a role names, which needs no second reference.
+        self._named: set[str] = set()
+        self._anchored: list[tuple[str, Reference]] = []
 
     def extract(self, kind: str, text: str) -> list[Reference]:
         """The references of a file whose content is of `kind`."""
@@ -197,6 +222,13 @@ class Extractor:
                 self._meta(data, scope)
             else:
                 self._scan(data, _Context(scope, 1))
+        known = {(r.line, name) for r in self.references for name in r.names or ()}
+        for source, reference in self._anchored:
+            is_named = not self._named.isdisjoint((_spelling(source), _spelling(reference.text)))
+            if reference.names and known.issuperset((reference.line, n) for n in reference.names):
+                is_named = True
+            if not is_named:
+                self.references.append(reference)
         return list(dict.fromkeys(self.references))
 
     # Files
@@ -205,10 +237,12 @@ class Extractor:
         environment, text = expressions.template_environment(text)
         tree = self._parse(environment.parse, text, 1)
         self._lookups(tree, _Context(scope, 0))
+        self._anchors(tree, _Context(scope, 0))
         for node in tree.find_all((nodes.Include, nodes.Extends, nodes.Import, nodes.FromImport)):
             values = []
             for value in evaluate(node.template, scope):
                 values += value if isinstance(value, list) else [value]
+            self._named.add(_spelling(unparse(node.template)))
             self._add(node.lineno, "file", unparse(node.template), values, "templates", "template")
 
     def _meta(self, data: Any, scope: Scope) -> None:
@@ -271,9 +305,16 @@ class Extractor:
             context = _Context(scope, line, source.folder, source.content)
         elif _short(full) in ("include_tasks", "import_tasks"):
             context = _Context(scope, line, "files", section)
-        inner = _Context(
-            self._with_loop(task, scope, context), line, context.folder, context.content
+        looped = self._with_loop(task, scope, context)
+        loop = next(
+            (
+                name
+                for name, values in looped.variables.items()
+                if values is not scope.variables.get(name)
+            ),
+            None,
         )
+        inner = _Context(looped, line, context.folder, context.content, loop)
         self._scan(task, inner)
         if full.count(".") >= 2:
             self._collection(full, action_line)
@@ -314,8 +355,6 @@ class Extractor:
     def _module(self, source: Source, arguments: Any, context: _Context, line: int) -> None:
         free, options = _arguments(arguments, source.options)
         remote = options.get("remote_src", source.remote)
-        if remote is True or str(remote).lower() in ("true", "yes", "on", "1"):
-            return
         for option in source.options:
             if option in options:
                 value = options[option]
@@ -327,30 +366,37 @@ class Extractor:
         if source.options == ("cmd",) and isinstance(value, str):
             # The program comes first; its arguments follow.
             value = re.match(r"\s*((?:{{.*?}}|\S)*)", value)[1]
-        self._path("file", value, context.scope, line, source.folder, source.content)
+        scopes = [context.scope]
+        if context.loop:
+            # What an item says of `remote_src` holds for its own path only.
+            items = context.scope.variables[context.loop]
+            scopes = [context.scope.binding({context.loop: [item]}) for item in items]
+        found = []
+        for scope in scopes:
+            if not all(map(_is_true, alternatives(remote, scope))):
+                found += self._evaluated(value, scope)
+        if found:
+            self._named.add(_spelling(value))
+            self._add(line, "file", str(value), found, source.folder, source.content)
 
     def _role(self, item: Any, scope: Scope, line: int) -> None:
         options = {"name": item} if isinstance(item, str) else dict(item or {})
         name = options.get("name", options.get("role"))
         if name is None:
             raise ContentError(f"{self.path}:{line}: a role without a name")
-        names = self._names(name, scope)
+        self._named.add(_spelling(name))
+        names, unknown = self._names(name, scope)
         choices: list[tuple[tuple[str, str], ...]] = [()]
         text = str(name)
         for section in ("tasks", "vars", "defaults", "handlers"):
             if (value := options.get(f"{section}_from")) is None:
                 continue
             text += f" {section}_from={value}"
-            values = self._names(value, scope)
-            if values is None or any(WILD in v or ANCHOR in v for v in values):
-                names = None
-                break
+            values, unsure = self._names(value, scope)
+            unknown |= unsure
             choices = [(*choice, (section, v)) for choice in choices for v in values]
-        if names is not None and any(WILD in n or ANCHOR in n for n in names):
-            names = None
-        if names is None:
+        if unknown:
             self.references.append(Reference(self.path, line, "role", text, None))
-            return
         for one in names:
             for choice in choices:
                 self.references.append(
@@ -366,18 +412,20 @@ class Extractor:
     ) -> None:
         if value in (None, ""):
             raise ContentError(f"{self.path}:{line}: an include without a file")
+        self._named.add(_spelling(value))
         self._add(line, kind, str(value), self._evaluated(value, scope), kind, kind, static)
 
     def _path(
         self, kind: str, value: Any, scope: Scope, line: int, folder: str, content: str | None
     ) -> None:
+        self._named.add(_spelling(value))
         self._add(line, kind, str(value), self._evaluated(value, scope), folder, content)
 
-    def _names(self, value: Any, scope: Scope) -> tuple[str, ...] | None:
-        names = alternatives(value, scope)
-        if any(name is UNKNOWN or not isinstance(name, str) for name in names):
-            return None
-        return tuple(names)
+    def _names(self, value: Any, scope: Scope) -> tuple[list[str], bool]:
+        """The names the source decides, and whether there may be others."""
+        found = alternatives(value, scope)
+        names = [n for n in found if isinstance(n, str) and WILD not in n and ANCHOR not in n]
+        return names, len(names) < len(found)
 
     def _add(
         self,
@@ -389,27 +437,13 @@ class Extractor:
         content: str | None,
         static: bool = False,
     ) -> None:
-        names: list[str] | None = []
-        for value in values:
-            if value is None or value == "" or value == FOUND:
-                continue
-            if isinstance(value, (bool, int, float)):
-                value = str(value)
-            if value is UNKNOWN or not isinstance(value, str) or isinstance(value, Opaque):
-                names = None
-                break
-            if is_host_path(value):
-                continue
-            if not is_bounded(value):
-                names = None
-                break
-            names.append(value)
-        if names == []:
-            return
-        found = None if names is None else tuple(names)
-        self.references.append(
-            Reference(self.path, line, kind, text, found, folder, content, static)
-        )
+        """Add what `values` name. Names that the run decides become a reference of their
+        own, so that declaring it leaves the others checked.
+        """
+        for names in _split(values):
+            self.references.append(
+                Reference(self.path, line, kind, text, names, folder, content, static)
+            )
 
     def _collection(self, name: str, line: int) -> None:
         namespace, collection = name.split(".")[:2]
@@ -496,6 +530,7 @@ class Extractor:
                 return
             tree = self._parse(parse, value, context.line)
             self._lookups(tree, context, whole=True)
+            self._anchors(tree, context, value)
 
     def _parse(
         self, parse: Callable[[str], nodes.Template], text: str, line: int
@@ -531,6 +566,55 @@ class Extractor:
                     )
             elif node.name.count(".") >= 2:
                 self._collection(node.name, line)
+
+    def _anchors(self, tree: nodes.Node, context: _Context, source: str | None = None) -> None:
+        """Find each anchor that is joined to a path, whatever reads the result."""
+        scope = _loops(tree, context.scope)
+
+        def add(line: int, text: str, values: list[Any]) -> bool:
+            paths = [path for value in values for path in anchored_paths(value)]
+            for kind, chosen in (
+                ("file", [path for path in paths if "*" not in path]),
+                ("glob", [path for path in paths if "*" in path]),
+            ):
+                for names in _split(chosen):
+                    reference = Reference(self.path, line, kind, text, names)
+                    self._anchored.append((source or text, reference))
+            return bool(paths)
+
+        def inside(node: nodes.Node, line: int) -> None:
+            if _short(_lookup_name(node) or "") in LOOKUPS:
+                return  # `_lookups` has it.
+            joins = isinstance(node, (nodes.Concat, nodes.Add)) or (
+                isinstance(node, nodes.Filter) and node.name in ("path_join", "dirname")
+            )
+            if joins and add(line, "{{ " + unparse(node) + " }}", evaluate(node, scope)):
+                return
+            for child in node.iter_child_nodes():
+                inside(child, line)
+
+        for output in tree.find_all(nodes.Output):
+            for word in _words(output.nodes):
+                line = context.line if source is not None else word[0].lineno
+                text = "".join(
+                    part.data
+                    if isinstance(part, nodes.TemplateData)
+                    else f"{{{{ {unparse(part)} }}}}"
+                    for part in word
+                )
+                parts = [
+                    nodes.TemplateData(_SHELL_VARIABLE.sub(WILD, part.data))
+                    if isinstance(part, nodes.TemplateData)
+                    else part
+                    for part in word
+                ]
+                if not add(line, text, evaluate(nodes.Concat(parts), scope)):
+                    for part in word:
+                        inside(part, line)
+        for node in tree.find_all((nodes.If, nodes.For, nodes.Assign)):
+            for part in (getattr(node, name, None) for name in ("test", "iter", "node")):
+                if isinstance(part, nodes.Node):
+                    inside(part, context.line if source is not None else node.lineno)
 
     def _lookup(
         self, name: str, terms: list[Any], options: dict[str, Any], context: _Context, text: str
@@ -585,9 +669,59 @@ class Extractor:
             return result
 
         files, paths = each("files", ",;"), each("paths", ",:;")
-        if UNKNOWN in files or UNKNOWN in paths:
-            return [UNKNOWN]
-        return [f"{path}/{file}" for path in paths for file in files] if paths else files
+        if not paths:
+            return files
+        return [
+            UNKNOWN if UNKNOWN in (path, file) else f"{path}/{file}"
+            for path in paths
+            for file in files
+        ]
+
+
+def _split(values: list[Any]) -> list[tuple[str, ...] | None]:
+    """The names among `values` that the source decides, then None if there are others."""
+    names, unknown = [], False
+    for value in values:
+        if value is None or value == "" or value == FOUND:
+            continue
+        if isinstance(value, (bool, int, float)):
+            value = str(value)
+        if value is UNKNOWN or not isinstance(value, str) or isinstance(value, Opaque):
+            unknown = True
+        elif not is_host_path(value):
+            if is_bounded(value):
+                names.append(value)
+            else:
+                unknown = True
+    return ([tuple(dict.fromkeys(names))] if names else []) + ([None] if unknown else [])
+
+
+def _words(parts: list[nodes.Node]) -> list[list[nodes.Node]]:
+    """The parts of a text between separators, without those that have no expression."""
+    words: list[list[nodes.Node]] = [[]]
+    for part in parts:
+        if not isinstance(part, nodes.TemplateData):
+            words[-1].append(part)
+            continue
+        line = part.lineno
+        for index, piece in enumerate(_SEPARATORS.split(part.data)):
+            if index % 2:
+                words.append([])
+                line += piece.count("\n")
+            elif piece:
+                words[-1].append(nodes.TemplateData(piece, lineno=line))
+    return [
+        word for word in words if any(not isinstance(part, nodes.TemplateData) for part in word)
+    ]
+
+
+def _spelling(text: Any) -> str:
+    """A reference without its spaces, which `unparse` may place differently."""
+    return re.sub(r"\s+", "", str(text))
+
+
+def _is_true(value: Any) -> bool:
+    return value is True or str(value).lower() in ("true", "yes", "on", "1")
 
 
 def _loops(tree: nodes.Node, scope: Scope) -> Scope:

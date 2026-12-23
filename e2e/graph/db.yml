@@ -16,6 +16,7 @@
       ansible.builtin.assert:
         that:
           - db_listening_for == 'web'
+          - "'LOUD' | whisper == 'loud...'"
           - web_facts
           - lookup('file', repo_root ~ '/shared/stamp.j2') is search('inventory_hostname')
           - shared_stamp == 'stamp of db1'

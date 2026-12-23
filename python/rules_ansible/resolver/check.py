@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import posixpath
+import re
 import sys
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from rules_ansible.resolver.documents import ContentError, load
+from rules_ansible.resolver.expressions import ANCHOR, WILD
 from rules_ansible.resolver.paths import EXTENSIONS, Listing, Place, find, glob_pattern, names_file
 from rules_ansible.resolver.references import Extractor, Reference
 
@@ -160,21 +162,17 @@ class Checker:
         return "tasks" if is_tasks else None
 
     def reference(self, reference: Reference) -> set[str]:
-        """Check one reference. Return the unit's own files it names."""
-        declarations = {
-            "dynamic": self.unit.dynamic,
-            "runtime_paths": self.unit.runtime_paths,
-            "caller_supplied": self.unit.caller_supplied,
-        }
-        for keys in declarations.values():
-            if reference.key in keys:
-                self.declared.add(reference.key)
-                return set()
+        """Check one reference. Return the unit's own files it names.
+
+        A declaration settles only what depends on the run, or what no file or edge has.
+        """
         edges = self.unit.edges.get(reference.path, [])
         if reference.kind == "collection":
             self._collection(reference, edges)
             return set()
         if reference.names is None:
+            if self._is_declared(reference):
+                return set()
             self.problem(
                 reference.where,
                 f"what {reference.text!r} names depends on the run. Declare"
@@ -187,11 +185,21 @@ class Checker:
             return set()
         return self._files(reference, edges)
 
+    def _is_declared(self, reference: Reference, name: str | None = None) -> bool:
+        """Whether a declaration settles a reference, or one name of it, that nothing else does."""
+        unit, key = self.unit, _key(reference, name)
+        if key not in unit.dynamic | unit.runtime_paths | unit.caller_supplied:
+            return False
+        self.declared.add(key)
+        return True
+
     def _files(self, reference: Reference, edges: list[Edge]) -> set[str]:
         assert reference.names is not None
         own: set[str] = set()
         missing = []
         for name in reference.names:
+            if WILD in name and self._is_declared(reference):
+                continue  # The declaration is narrower than every file that matches.
             found = find(reference, name, self.place, self.listing)
             outside = []
             if not found:
@@ -214,15 +222,18 @@ class Checker:
                 self.used[reference.path].update(covering)
             own |= found
         # One of the names has to exist for first_found; every one has to otherwise.
-        assert reference.names
-        if missing and (reference.kind != "first" or len(missing) == len(reference.names)):
-            for name in missing:
-                shown = name.replace("\x00", "*").replace("\x01", "")
-                self.problem(
-                    reference.where,
-                    f"{reference.text!r} names {shown}, which neither the target's files nor"
-                    " this file's `edges` have",
-                )
+        undeclared = [name for name in missing if not self._is_declared(reference, name)]
+        if reference.kind == "first" and (
+            len(missing) < len(reference.names) or len(undeclared) < len(missing)
+        ):
+            return own
+        for name in undeclared:
+            self.problem(
+                reference.where,
+                f"{reference.text!r} names {_shown(name)}, which neither the target's files nor"
+                " this file's `edges` have. If it is no source file, declare"
+                f" {_key(reference, name)!r} in `runtime_paths`",
+            )
         return own
 
     def _role(self, reference: Reference, edges: list[Edge]) -> None:
@@ -231,6 +242,8 @@ class Checker:
             short = name.rpartition(".")[2] if name.count(".") == 2 else posixpath.basename(name)
             entries = [e for e in edges if e.role and posixpath.basename(e.role) == short]
             if not any(entry.context for entry in entries):
+                if self._is_declared(reference, name):
+                    continue
                 self.problem(reference.where, f"runs the role {name}, which is not in its `edges`")
                 continue
             self.used[reference.path].update(entry for entry in entries if entry.context)
@@ -255,7 +268,11 @@ class Checker:
     def _collection(self, reference: Reference, edges: list[Edge]) -> None:
         covering = [edge for edge in edges if reference.text in edge.collections]
         self.used[reference.path].update(covering)
-        if not covering and reference.text != self.unit.collection:
+        if (
+            not covering
+            and reference.text != self.unit.collection
+            and not self._is_declared(reference)
+        ):
             self.problem(
                 reference.where,
                 f"uses the collection {reference.text}, which is not in its `edges`",
@@ -269,8 +286,23 @@ class Checker:
         for name in ("dynamic", "runtime_paths", "caller_supplied"):
             for key in sorted(getattr(self.unit, name) - self.declared):
                 self.problem(
-                    key.partition("::")[0], f"nothing refers to {key!r}; remove it from `{name}`"
+                    key.partition("::")[0], f"nothing needs {key!r}; remove it from `{name}`"
                 )
+
+
+def _shown(name: str) -> str:
+    return re.sub(f"{ANCHOR}([^{ANCHOR}]*){ANCHOR}", r"{{ \1 }}", name).replace(WILD, "*")
+
+
+def _key(reference: Reference, name: str | None) -> str:
+    """What a declaration calls a reference.
+
+    A name that the source decides goes by itself, so that a declaration for the
+    rest of a loop or a conditional doesn't hide a mistake in it.
+    """
+    if name is None or WILD in name:
+        return reference.key
+    return f"{reference.path}::{_shown(name)}"
 
 
 def _is_section_file(path: str, role: str | None, section: str, stem: str) -> bool:

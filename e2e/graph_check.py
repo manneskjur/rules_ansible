@@ -23,6 +23,10 @@ with Workspace("graph") as workspace:
     ran, _ = workspace.test("//:all")
     assert ran == {WEB, DB, RENDER}, ran
 
+    # A query for a file's dependents finds the same tests as an edit reruns.
+    query = "tests(rdeps(//..., //roles/web:tasks/install/posix.yml))"
+    assert workspace.query(query) == {WEB}
+
     # One leaf task file of a role that two plays use, each through other files.
     reruns("roles/web/tasks/install/posix.yml", "Install", "Install it", WEB)
     reruns("roles/web/tasks/facts.yml", "Set a", "Set one", DB)
@@ -33,6 +37,8 @@ with Workspace("graph") as workspace:
     reruns("templates/motd.j2", "Welcome to", "{# #}Welcome to", RENDER)
     reruns("collection/plugins/filter/twice.py", "text * 2", "2 * text", RENDER)
     reruns("lib/loud.py", "def", "# Loud.\ndef", WEB, DB, RENDER)
+    # Behind one role's `data`.
+    reruns("lib/lower.py", "def", "# Lower.\ndef", DB)
 
     refuses(
         WEB_BUILD,
@@ -52,6 +58,13 @@ with Workspace("graph") as workspace:
         "- ansible.builtin.include_tasks: '{{ another }}'\n\n- name: Probe\n",
         "what '{{ another }}' names depends on the run",
         "'roles/web/tasks/main.yml::{{ another }}'",
+    )
+    refuses(
+        WEB_MAIN,
+        "script: probe.sh",
+        "command: sh {{ role_path }}/files/gone.sh",
+        "names {{ role_path }}/files/gone.sh, which neither",
+        "declare 'roles/web/tasks/main.yml::{{ role_path }}/files/gone.sh' in `runtime_paths`",
     )
     refuses(WEB_MAIN, "src: web.conf.j2", "src: gone.j2", "names gone.j2, which neither")
     refuses(
