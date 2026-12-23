@@ -165,12 +165,12 @@ def _is_set(
     )
 
 
-def use_private_python(directory: Path) -> None:
+def use_private_python(directory: Path, library: tuple[str, str] | None = None) -> None:
     """Make `sys.executable` a Python that imports what this process can.
 
     Ansible starts modules with it, and names it `ansible_playbook_python`. It
     is a virtual environment, not a PYTHONPATH, so that any other Python that a
-    task starts is left alone.
+    task starts is left alone. `library` is what `library.find` returned.
     """
     program = directory / "bin" / "python3"
     program.parent.mkdir(parents=True)
@@ -182,6 +182,8 @@ def use_private_python(directory: Path) -> None:
     packages = Path(sysconfig.get_path("purelib", "venv", {"base": str(directory)}))
     packages.mkdir(parents=True)
     paths = "".join(f"{os.path.abspath(path)}\n" for path in sys.path if path)
+    if library:
+        paths += f"import rules_ansible.launcher.library as found; found.use(*{library!r})\n"
     (packages / "rules_ansible.pth").write_text(paths, encoding="utf-8")
     sys.executable = str(program)
 

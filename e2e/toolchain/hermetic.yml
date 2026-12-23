@@ -32,3 +32,14 @@
           - lookup('ansible.builtin.config', 'COLLECTIONS_PATHS') | reject('search', 'runfiles') | list == []
           - lookup('ansible.builtin.env', 'HOME') is search('ansible-')
           - "{'a': {'b': 1}} | ansible.utils.to_paths == {'a.b': 1}"
+
+    - name: Look for modules that Python had to compile
+      ansible.builtin.command: "{{ ansible_playbook_python }} {{ playbook_dir }}/filter_plugins/bytecode.py"
+      register: modules
+      changed_when: false
+
+    - name: Check that there are none, here and in the controller
+      ansible.builtin.assert:
+        that:
+          - modules.stdout == ''
+          - "'' | without_bytecode == []"
