@@ -1,3 +1,5 @@
+import ast
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -129,48 +131,78 @@ class GenerateTest(unittest.TestCase):
                 (need,) = found["needs"][main]
                 self.assertEqual(need.get("refers", False), refers)
 
-    def test_the_check_agrees_on_what_only_an_anchor_makes_a_reference(self):
-        main = "roles/a/tasks/main.yml"
+    def test_the_check_agrees_on_what_gazelle_can_not_settle(self):
+        """With the anchors that Gazelle writes, it refuses the same and takes the declarations."""
+        tasks = "roles/a/tasks/main.yml"
+        template = "roles/a/templates/x.j2"
         task = "- set_fact: {{x: '{}'}}\n  vars: {{inputs: [a], here: '{{{{ root }}}}'}}\n"
-        for text, declaration in (
-            ("{{ root | custom(inputs) }}", "dynamic"),
-            ("{{ here | custom(inputs) }}", "dynamic"),
-            ("{{ root }}/{{ y }}", "dynamic"),
-            ("{{ root }}/out/{{ y }}.txt", "runtime_paths"),
-        ):
-            with self.subTest(text):
-                content = task.format(text)
-                request = {
-                    "rule": "ansible_role",
-                    "package": "roles/a",
-                    "role": "roles/a",
-                    "files": [main],
-                }
-                key = f"{main}::{text}"
+        cases = [
+            (tasks, task.format(text))
+            for text in (
+                "{{ root | custom(inputs) }}",
+                "{{ here | custom(inputs) }}",
+                "{{ root }}/{{ y }}",
+                "{{ root }}/out/{{ y }}.txt",
+            )
+        ]
+        cases += [
+            (tasks, f"- debug: {{msg: '{{{{ item }}}}'}}\n  {loop}: ['{text}']\n")
+            for loop in ("loop", "with_first_found")
+            for text in ("{{ root | custom }}", "{{ root }}/{{ y }}")
+        ]
+        cases += [
+            (tasks, f"- debug: {{msg: \"{{{{ lookup('file', {argument}) }}}}\"}}\n")
+            for argument in ("root | custom", "root ~ '/' ~ y")
+        ]
+        cases += [
+            (template, text)
+            for text in (
+                "{% set v | custom %}{{ root }}{% endset %}",
+                "{% for a, b in [root] %}{{ a }}{% endfor %}",
+                "{% set a, b = root, y %}{{ a }}",
+                "{{ root | custom }}",
+                "{{ root }}/{{ y }}",
+            )
+        ]
+        for path, content in cases:
+            with self.subTest(content):
+                server = self.serve({path: content})
 
-                def check(content: str, anchors: list[str], **declared) -> list[str]:
-                    unit = Unit(
-                        role="roles/a",
-                        kinds={},
-                        files=[main],
-                        covered={main},
-                        edges={},
-                        anchors=dict.fromkeys(anchors, ""),
-                        **declared,
+                def analyze(server=server, path=path, **declared):
+                    return server.analyze(
+                        {
+                            "rule": "ansible_role",
+                            "package": "",
+                            "role": "roles/a",
+                            "files": [path],
+                            "anchors": {"root": "", "unused": ""},
+                            **declared,
+                        }
                     )
-                    files = {main: extract(main, content.encode(), tuple(anchors))}
+
+                def check(anchors, path=path, content=content, **declared) -> list[str]:
+                    anchors = dict.fromkeys(anchors, "")
+                    files = {path: extract(path, content.encode(), tuple(anchors))}
+                    unit = Unit("roles/a", {}, [path], {path}, {}, anchors=anchors, **declared)
                     return Checker(unit, files, {}).check()
 
-                server = self.serve({main: content})
-                anchors = {"root": "", "unused": ""}
-                found = server.analyze({**request, "anchors": anchors})
-                self.assertEqual(found["anchors"], ["root"])
-                self.assertEqual(len(found["problems"]), 1)
-                self.assertEqual(len(check(content, found["anchors"])), 1)
-                declared = {key: []} if declaration == "dynamic" else {key}
-                found = server.analyze({**request, "anchors": anchors, declaration: declared})
-                self.assertEqual((found["anchors"], found["problems"]), (["root"], []))
-                self.assertEqual(check(content, found["anchors"], **{declaration: declared}), [])
+                found = analyze()
+                self.assertNotIn("unused", found["anchors"])
+                declared = {"dynamic": {}, "runtime_paths": set()}
+                for problem in found["problems"]:
+                    (key,) = re.findall(
+                        r"[Dd]eclare ('(?:[^'\\]|\\.)*'|\"[^\"]*\")", problem["message"]
+                    )
+                    if "in `dynamic`" in problem["message"]:
+                        declared["dynamic"][ast.literal_eval(key)] = []
+                    else:
+                        declared["runtime_paths"].add(ast.literal_eval(key))
+                count = sum(map(len, declared.values()))
+                self.assertGreater(count, 0)
+                self.assertEqual(len(check(found["anchors"])), count)
+                found = analyze(**declared)
+                self.assertEqual(found["problems"], [])
+                self.assertEqual(check(found["anchors"], **declared), [])
 
     def test_a_role_with_a_playbook_to_test_it(self):
         files = {"roles/a/tests/test.yml": "- hosts: localhost\n  roles: [a]\n"}
