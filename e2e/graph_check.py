@@ -65,14 +65,14 @@ with Workspace("graph") as workspace:
         "- name: Probe\n",
         "- ansible.builtin.include_tasks: '{{ another }}'\n\n- name: Probe\n",
         "what '{{ another }}' names depends on the run",
-        "'roles/web/tasks/main.yml::{{ another }}'",
+        "Declare 'tasks/main.yml::{{ another }}'",
     )
     refuses(
         WEB_MAIN,
         "script: probe.sh",
         "command: sh {{ role_path }}/files/gone.sh",
         "names {{ role_path }}/files/gone.sh, which neither",
-        "declare 'roles/web/tasks/main.yml::{{ role_path }}/files/gone.sh' in `runtime_paths`",
+        "declare 'tasks/main.yml::{{ role_path }}/files/gone.sh' in `runtime_paths`",
     )
     # A label for a file whose own references no target checks.
     refuses(

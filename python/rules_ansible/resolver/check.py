@@ -77,6 +77,8 @@ class Unit:
     collection: str | None = None
     #: The one file that others name, if the target stands for a single file.
     entry: str | None = None
+    #: The package's directory, which declarations leave out.
+    package: str = ""
 
     @classmethod
     def load(cls, data: dict) -> Unit:
@@ -109,6 +111,7 @@ class Unit:
             roles_path=tuple(data.get("roles_path", ())),
             collection=data.get("collection"),
             entry=data.get("entry"),
+            package=data.get("package", ""),
         )
 
 
@@ -167,6 +170,10 @@ class Checker:
         line = f"{where}: {message}"
         if line not in self.problems:
             self.problems.append(line)
+
+    def _spelled(self, key: str) -> str:
+        """A reference as the BUILD file has to declare it."""
+        return key.removeprefix(f"{self.unit.package}/") if self.unit.package else key
 
     def check(self) -> list[str]:
         kinds = {
@@ -263,7 +270,7 @@ class Checker:
                     self.problem(
                         reference.where,
                         f"{reason}, so nothing says which files {name} reads. Declare"
-                        f" {_key(reference, name)!r} in `dynamic` with them, or in `runtime_paths`"
+                        f" {self._spelled(_key(reference, name))!r} in `dynamic` with them, or in `runtime_paths`"
                         " if it reads none",
                     )
             else:
@@ -373,14 +380,14 @@ class Checker:
         if reference.kind == "lookup":
             self.problem(
                 reference.where,
-                f"nothing says which files {reference.text!r} reads. Declare {reference.key!r} in"
+                f"nothing says which files {reference.text!r} reads. Declare {self._spelled(reference.key)!r} in"
                 " `dynamic` with them, or in `runtime_paths` if it reads none",
             )
             return
         self.problem(
             reference.where,
             f"what {reference.text!r} names depends on the run. Declare"
-            f" {reference.key!r} in `dynamic` with the files it may be, or in `caller_supplied` if"
+            f" {self._spelled(reference.key)!r} in `dynamic` with the files it may be, or in `caller_supplied` if"
             " the caller has them. `runtime_paths` is only for what is never a source file, and"
             " nothing can check that",
         )
@@ -453,7 +460,7 @@ class Checker:
             self.problem(
                 reference.where,
                 f"{reference.text!r} reads {_shown(name)} from the controller's own disk. Declare"
-                f" {key!r} in `runtime_paths` if that is meant",
+                f" {self._spelled(key)!r} in `runtime_paths` if that is meant",
             )
             return
         hint = ""
@@ -463,7 +470,7 @@ class Checker:
             reference.where,
             f"{reference.text!r} names {_shown(name)}, which neither the target's files nor"
             f" this file's `edges` have where Ansible looks for it{hint}. If it is no source file,"
-            f" declare {key!r} in `runtime_paths`",
+            f" declare {self._spelled(key)!r} in `runtime_paths`",
         )
 
     def _elsewhere(self, reference: Reference, path: str, edges: list[Edge]) -> None:
@@ -620,7 +627,8 @@ class Checker:
         for name in ("dynamic", "runtime_paths", "caller_supplied"):
             for key in sorted(set(getattr(self.unit, name)) - self.declared):
                 self.problem(
-                    key.partition("::")[0], f"nothing needs {key!r}; remove it from `{name}`"
+                    key.partition("::")[0],
+                    f"nothing needs {self._spelled(key)!r}; remove it from `{name}`",
                 )
 
 

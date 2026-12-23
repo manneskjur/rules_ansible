@@ -310,6 +310,7 @@ def _check(ctx):
         role = unit.role,
         kinds = unit.kinds,
         entry = staged_path(ctx.files.entries[0]) if ctx.attr.is_file else None,
+        package = join(ctx.label.workspace_root, ctx.label.package),
         files = unit.files,
         covered = covered.keys(),
         edges = edges(unit.edges),
