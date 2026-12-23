@@ -1,0 +1,12 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_role")
+
+# gazelle:ansible_lint_config
+
+ansible_role(
+    name = "quiet",
+    srcs = glob(
+        ["**"],
+        exclude = ["BUILD.bazel"],
+    ),
+    visibility = ["//visibility:public"],
+)

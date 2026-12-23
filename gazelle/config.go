@@ -19,6 +19,7 @@ const (
 	collectionsDirective = "ansible_collections_repo"
 	visibilityDirective  = "ansible_visibility"
 	validateDirective    = "ansible_validate_references"
+	lintConfigDirective  = "ansible_lint_config"
 )
 
 // settings are those of one directory. Its subdirectories start with a copy.
@@ -32,6 +33,8 @@ type settings struct {
 	// defaultVisibility is Gazelle's own setting, which doesn't reach new BUILD files.
 	defaultVisibility []string
 	validate          string
+	// lintConfig is the ansible_lint_config of the lint tests, if they are wanted.
+	lintConfig string
 
 	// project is the nearest directory with playbooks or an ansible.cfg, or none.
 	project    string
@@ -54,6 +57,7 @@ func (*ansibleLang) KnownDirectives() []string {
 	return []string{
 		extensionDirective, anchorDirective, rolesPathDirective,
 		collectionsDirective, visibilityDirective, validateDirective,
+		lintConfigDirective,
 	}
 }
 
@@ -189,6 +193,15 @@ func (s *settings) apply(rel string, f *rule.File) {
 				s.validate = value
 			default:
 				wrong("`error`, `warn` or `none`")
+			}
+		case lintConfigDirective:
+			s.lintConfig = ""
+			if value != "" {
+				to, err := label.Parse(value)
+				if err != nil {
+					wrong("the label of an `ansible_lint_config`, or nothing")
+				}
+				s.lintConfig = to.Abs("", rel).String()
 			}
 		}
 	}

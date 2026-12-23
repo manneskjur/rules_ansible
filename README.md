@@ -180,6 +180,43 @@ A role can come from another Bazel module, as `@other//roles/web`. It is checked
 
 Any edit of a file, even of a comment, reruns the checks that read it. [If you only test](#if-you-only-test), builds can leave them out.
 
+## Run ansible-lint
+
+`ansible_lint_test` runs ansible-lint on one role, playbook, inventory or set of task files, with the project's own configuration as it is:
+
+```starlark
+load("@rules_ansible//ansible:defs.bzl", "ansible_lint_config", "ansible_lint_test")
+
+ansible_lint_config(
+    name = "lint_config",
+    src = ".ansible-lint",
+    # For settings such as `roles_path`.
+    config = ":config",
+    # What the configuration names, such as the files of `rulesdir`.
+    data = [".yamllint"] + glob(["lint_rules/*.py"]),
+)
+
+ansible_lint_test(
+    name = "site_lint_test",
+    config = ":lint_config",
+    target = ":site",
+)
+
+ansible_lint_test(
+    name = "web_lint_test",
+    config = ":lint_config",
+    target = "//roles/web:web.all",
+)
+```
+
+- **Give each role and playbook a test.** A test sees everything that its target reaches, but reports only on the target's own files. Together, the tests report what one run on all of them would, each problem once. The [Gazelle extension](gazelle/README.md#lint-tests) can write them.
+- **It includes ansible-lint's syntax check**, so a playbook needs no other. For `--syntax-check`, `--list-tasks` or `--list-hosts` with a certain inventory, tags or variables, use `ansible_test`.
+- **An edit reruns the tests of what reaches the file**, and no others. That is more than a target's own files, because the syntax check follows imports and role dependencies however far they go.
+- **A missing edge fails the test**, even with `--norun_validations`. ansible-lint says nothing about most files that it doesn't find, so problems could hide.
+- ansible-lint starts in the directory of its configuration, or in the one above if that is `.config`. It runs offline, so list collections in `data`, or in the `deps` of the content.
+
+`args` adds arguments, such as `["--strict"]`. ansible-lint's `--fix` is for the checkout, not for a test.
+
 ### If you only test
 
 Ansible content has no build output, so you may only care about these checks when you run tests. They are Bazel validation actions, and `.bazelrc` can leave them out of builds:
@@ -324,10 +361,12 @@ bazel test //...
 (cd e2e/toolchain && bazel test //...)
 (cd e2e/own_lock && bazel test //... @rules_ansible//python/rules_ansible/resolver:search_test)
 (cd e2e/graph && bazel test //...)
+(cd e2e/lint && bazel test //...)
 (cd e2e/older_python && bazel test //...)
 (cd e2e/modules && bazel test //...)
 python3 e2e/toolchain_check.py
 python3 e2e/graph_check.py
+python3 e2e/lint_check.py
 python3 e2e/modules_check.py
 ```
 

@@ -78,6 +78,7 @@ func (l *ansibleLang) GenerateRules(args language.GenerateArgs) language.Generat
 		case s.role == args.Rel:
 			g.role(args.Rel, g.roleRule(""))
 		}
+		g.lint()
 	}
 	if len(g.result.Gen) > 0 || len(args.OtherGen) > 0 {
 		l.tree.packages[args.Rel] = true
@@ -100,6 +101,7 @@ func (g *generator) isPartOfCollection() bool {
 func (g *generator) remove(r *rule.Rule) {
 	r.Delete()
 	g.removed++
+	g.gone = append(g.gone, r)
 }
 
 // isEmptied says whether nothing is left of the BUILD file but loads of removed rules.
@@ -126,6 +128,7 @@ func (g *generator) isEmptied() bool {
 
 type generator struct {
 	removed int
+	gone    []*rule.Rule
 	l       *ansibleLang
 	args    language.GenerateArgs
 	s       *settings
@@ -157,7 +160,7 @@ func (g *generator) existing(kind string) []*rule.Rule {
 	return found
 }
 
-// name is one that no rule of another kind has.
+// name is one that no rule of another kind has, or no rule at all if there is no kind.
 func (g *generator) name(wanted, kind string) string {
 	taken := map[string]bool{}
 	if g.args.File != nil {
@@ -172,7 +175,7 @@ func (g *generator) name(wanted, kind string) string {
 			taken[r.Name()] = true
 		}
 	}
-	if taken[wanted] {
+	if taken[wanted] && kind != "" {
 		wanted += "_" + strings.TrimPrefix(kind, "ansible_")
 	}
 	for base, n := wanted, 2; taken[wanted]; n++ {

@@ -1,0 +1,35 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_lint_test", "ansible_playbook")
+
+# The name of a test is taken.
+genrule(
+    name = "site_lint_test",
+    outs = ["report.txt"],
+    cmd = "touch $@",
+)
+
+# Its configuration changes, and nothing else.
+ansible_lint_test(
+    name = "lint_named",
+    size = "small",
+    args = ["--strict"],
+    config = "//old:lint_config",
+    tags = ["manual"],
+    target = "named",
+)
+
+ansible_lint_test(
+    name = "kept_lint_test",
+    config = "//old:lint_config",  # keep
+    target = "//site:kept",
+)
+
+ansible_playbook(
+    name = "removed",
+    srcs = ["removed.yml"],
+)
+
+ansible_lint_test(
+    name = "removed_lint_test",
+    config = "//:lint_config",
+    target = ":removed",
+)

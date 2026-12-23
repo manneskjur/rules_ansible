@@ -87,12 +87,21 @@ They apply to a directory and those below it. A wrong value stops the run.
 | `# gazelle:ansible_collections_repo name` | The repository of fetched collections. The default is `ansible_collections` |
 | `# gazelle:ansible_visibility //a:__pkg__,//b:__pkg__` | The visibility of new rules. The default is that of the package, or else public |
 | `# gazelle:ansible_validate_references warn` | Go on after an error. `none` prints nothing |
+| `# gazelle:ansible_lint_config //:lint_config` | Write an [`ansible_lint_test`](../README.md#run-ansible-lint) with this `ansible_lint_config` for each role, playbook, inventory and `ansible_tasks`. Without a label, stop doing so. There are none by default |
 | `# gazelle:resolve ansible NAME LABEL` | The label for a role's name, a collection's name, or a file's path in the repository |
 | `# gazelle:resolve py MODULE LABEL` | The label for a Python module that a plugin imports |
 
 In a role, `playbook_dir` is the nearest directory above it with a playbook or an `ansible.cfg`. If its playbooks are elsewhere, name their directory with `ansible_anchor playbook_dir`.
 
 `map_kind` works for all the rules.
+
+### Lint tests
+
+`ansible_lint_config` writes one test beside each rule, such as `web_lint_test`. It finds a test that is there by its `target`, whatever its name, changes only its `config`, and removes it with the rule it was for. To keep another `config`, mark it `# keep`.
+
+To leave out a role, put the directive without a label in its BUILD file. To leave out one playbook of several, add `tags = ["manual"]` to its test. A test that is already there stays when the directive goes.
+
+Write the `ansible_lint_config` yourself, and make it visible to the packages below.
 
 ## In a sandboxed test
 

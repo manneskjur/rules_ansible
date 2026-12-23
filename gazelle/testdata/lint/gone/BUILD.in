@@ -1,0 +1,12 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_lint_test", "ansible_playbook")
+
+ansible_playbook(
+    name = "first",
+    srcs = ["first.yml"],
+)
+
+ansible_lint_test(
+    name = "first_lint_test",
+    config = "//:lint_config",
+    target = ":first",
+)
