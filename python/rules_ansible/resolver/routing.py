@@ -6,6 +6,7 @@ import functools
 import json
 import os
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +18,14 @@ _KINDS = {"modules": "modules", "lookup": "lookup", "filter": "filter", "test": 
 
 def describe(ansible: Path) -> dict[str, Any]:
     """The table for the ansible-core in the directory `ansible`."""
-    from ansible.plugins import loader
+    # Importing the loader reads the settings and makes directories, by default in the user's home.
+    with tempfile.TemporaryDirectory() as scratch:
+        settings = Path(scratch, "ansible.cfg")
+        settings.touch()
+        os.environ.update(
+            ANSIBLE_CONFIG=str(settings), ANSIBLE_HOME=scratch, ANSIBLE_LOCAL_TEMP=f"{scratch}/tmp"
+        )
+        from ansible.plugins import loader
 
     text = (ansible / "config" / "ansible_builtin_runtime.yml").read_text(encoding="utf-8")
     routing = yaml.safe_load(text)["plugin_routing"]
