@@ -1,0 +1,102 @@
+"""Targets that run an Ansible program."""
+
+load("@bazel_skylib//lib:shell.bzl", "shell")
+load("@rules_python//python:defs.bzl", "py_binary", "py_test")
+load(":tree.bzl", "ansible_tree")
+
+NOT_WINDOWS = select({
+    # Ansible has no Windows controller.
+    Label("@platforms//os:windows"): [Label("@platforms//:incompatible")],
+    "//conditions:default": [],
+})
+
+# rules_python starts programs with the host's `python3` by default, and a remote
+# worker need not have one. This starts them with the toolchain's.
+HERMETIC_PYTHON = {
+    Label("@rules_python//python/config_settings:bootstrap_impl"): "script",
+}
+
+_MAIN = Label("//python/rules_ansible/launcher:main.py")
+_LAUNCHER = Label("//python/rules_ansible/launcher")
+
+def _program(rule, name, tool, deps, srcs, executables, config, options, tool_args, kwargs):
+    ansible_tree(
+        name = name + ".files",
+        srcs = srcs + ([config] if config else []),
+        executables = executables,
+        deps = deps,
+        tags = ["manual"],
+        testonly = rule == py_test or kwargs.get("testonly", False),
+        visibility = ["//visibility:private"],
+        target_compatible_with = NOT_WINDOWS,
+    )
+    tree = ":%s.files" % name
+    if config:
+        options = options + ["--config=$(rootpath %s)" % config]
+    rule(
+        name = name,
+        srcs = [_MAIN],
+        main = _MAIN,
+        args = ["--tool=" + tool, "--tree=$(rlocationpath %s)" % tree] + options + ["--"] + tool_args,
+        data = [tree] + ([config] if config else []) + kwargs.pop("data", []),
+        deps = [
+            _LAUNCHER,
+            Label("//ansible:current_lint" if tool == "ansible-lint" else "//ansible:current"),
+        ] + kwargs.pop("python_deps", []),
+        config_settings = HERMETIC_PYTHON,
+        legacy_create_init = 0,
+        target_compatible_with = kwargs.pop("target_compatible_with", []) + NOT_WINDOWS,
+        **kwargs,
+    )
+
+def ansible_binary(name, tool = "ansible-playbook", deps = [], srcs = [], executables = [], config = None, args = [], **kwargs):
+    """A runnable Ansible program with its interpreter, packages and collections from Bazel.
+
+    `bazel run` starts it in the directory it was called from, on the files
+    there, with the caller's home directory and environment. Collections come
+    only from `deps`: those installed for the user or the system are hidden.
+
+    Args:
+      name: the target's name.
+      tool: the program, such as `ansible-playbook`, `ansible-galaxy` or `ansible-lint`.
+      deps: Ansible targets, such as fetched collections.
+      srcs: more files the program needs.
+      executables: more files, staged with mode 0755.
+      config: the `ansible.cfg` to use. Without one, Ansible searches for its own.
+      args: arguments put before those given to `bazel run`.
+      **kwargs: other `py_binary` attributes, and `python_deps`, more Python libraries for the controller.
+    """
+    _program(py_binary, name, tool, deps, srcs, executables, config, ["--mode=run"], args, kwargs)
+
+def ansible_test(name, args, tool = "ansible-playbook", deps = [], srcs = [], executables = [], config = None, directory = None, require_modes = False, tags = [], **kwargs):
+    """Runs an Ansible program on a staged tree; it passes if the program succeeds.
+
+    The program sees only the files declared here, staged with fixed modes, an
+    empty home directory and the collections in `deps`. It uses no `ansible.cfg`
+    but `config`. Modules run under the toolchain's Python, unless the
+    inventory, a variable, `ANSIBLE_PYTHON_INTERPRETER` in `env` or a path in
+    `config` names another. The network is blocked where Bazel's sandbox can.
+
+    Args:
+      name: the target's name.
+      args: the program's arguments. Paths are relative to `directory`.
+      tool: the program.
+      deps: Ansible targets to stage, including collections.
+      srcs: more files to stage.
+      executables: more files to stage with mode 0755.
+      config: the `ansible.cfg` to use.
+      directory: the staged directory to start in, relative to the workspace. Defaults to this package.
+      require_modes: fail if the test's file system does not keep file modes, as on some remote workers.
+      tags: Bazel tags. Add `requires-network` to allow the network.
+      **kwargs: other `py_test` attributes, and `python_deps`, more Python libraries for the controller.
+    """
+    options = [
+        "--mode=test",
+        "--directory=" + shell.quote(native.package_name() if directory == None else directory),
+    ]
+    if require_modes:
+        options.append("--require-modes")
+    if "requires-network" not in tags and "block-network" not in tags:
+        tags = tags + ["block-network"]
+    kwargs["tags"] = tags
+    _program(py_test, name, tool, deps, srcs, executables, config, options, args, kwargs)

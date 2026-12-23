@@ -1,0 +1,6 @@
+---
+# Exact, so that locking again changes nothing by itself.
+collections:
+  - name: ansible.utils
+    version: "==6.0.0"
+  - name: ansible.netcommon

@@ -1,0 +1,61 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_binary", "ansible_test")
+
+ansible_test(
+    name = "version_test",
+    args = ["--version"],
+)
+
+# No user or system collections, and fixed modes.
+ansible_test(
+    name = "hermetic_test",
+    srcs = [
+        "hermetic.yml",
+        "hosts.yml",
+    ],
+    args = [
+        "-i",
+        "hosts.yml",
+        "hermetic.yml",
+    ],
+    executables = ["files/probe.sh"],
+    require_modes = True,
+    deps = ["@ansible_collections//:ansible.netcommon"],
+)
+
+ansible_test(
+    name = "config_test",
+    srcs = ["config.yml"],
+    args = [
+        "-i",
+        "one,",
+        "config.yml",
+    ],
+    config = "ansible.cfg",
+)
+
+ansible_test(
+    name = "environment_interpreter_test",
+    srcs = ["config.yml"],
+    args = [
+        "-i",
+        "one,",
+        "config.yml",
+    ],
+    env = {"ANSIBLE_PYTHON_INTERPRETER": "/named/by/the/environment"},
+)
+
+ansible_test(
+    name = "lint_version_test",
+    args = ["--version"],
+    tool = "ansible-lint",
+)
+
+ansible_binary(
+    name = "doc",
+    args = [
+        "-t",
+        "filter",
+    ],
+    tool = "ansible-doc",
+    deps = ["@ansible_collections//:ansible.utils"],
+)

@@ -1,0 +1,4 @@
+# Settings for developing this ruleset. Modules that depend on it do not inherit them.
+common --lockfile_mode=error
+test --test_output=errors
+try-import %workspace%/.bazelrc.user

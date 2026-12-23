@@ -1,0 +1,9 @@
+[project]
+name = "own-lock"
+version = "0.0.0"
+requires-python = ">=3.13"
+dependencies = [
+    "ansible-core==2.21.3",
+    "ansible-lint==26.8.0",
+    "mitogen==0.3.55",
+]

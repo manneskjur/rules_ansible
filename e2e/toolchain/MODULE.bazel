@@ -1,0 +1,21 @@
+"""The default toolchain, locked collections and the launcher, as a consumer uses them."""
+
+module(name = "e2e_toolchain")
+
+bazel_dep(name = "rules_ansible")
+local_path_override(
+    module_name = "rules_ansible",
+    path = "../..",
+)
+
+bazel_dep(name = "rules_python", version = "2.5.2")
+
+python = use_extension("@rules_python//python/extensions:python.bzl", "python")
+python.defaults(python_version = "3.13")
+
+ansible = use_extension("@rules_ansible//ansible:extensions.bzl", "ansible")
+ansible.collections(
+    lock = "//:collections.lock.json",
+    requirements = "//:requirements.yml",
+)
+use_repo(ansible, "ansible_collections")

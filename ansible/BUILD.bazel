@@ -1,0 +1,47 @@
+load("//ansible/private:run.bzl", "NOT_WINDOWS", "ansible_binary")
+load("//ansible/private:toolchain.bzl", "current_ansible")
+load(":toolchain.bzl", "ansible_toolchain")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(glob(["*.bzl"]))
+
+toolchain_type(name = "toolchain_type")
+
+# Used unless the root module registers its own.
+ansible_toolchain(
+    name = "default_toolchain",
+    ansible_core = "@rules_ansible_pip//ansible_core",
+    ansible_lint = "@rules_ansible_pip//ansible_lint",
+)
+
+# The registered toolchain's ansible-core and extra packages, for the `deps` of
+# a Python target.
+current_ansible(
+    name = "current",
+    target_compatible_with = NOT_WINDOWS,
+)
+
+# The same with ansible-lint.
+current_ansible(
+    name = "current_lint",
+    lint = True,
+    target_compatible_with = NOT_WINDOWS,
+)
+
+[
+    ansible_binary(
+        name = tool,
+        tool = tool,
+    )
+    for tool in [
+        "ansible",
+        "ansible-config",
+        "ansible-doc",
+        "ansible-galaxy",
+        "ansible-inventory",
+        "ansible-lint",
+        "ansible-playbook",
+        "ansible-vault",
+    ]
+]

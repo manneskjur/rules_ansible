@@ -1,0 +1,73 @@
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from rules_ansible.launcher import programs
+
+
+class ProgramsTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(dir=os.environ.get("TEST_TMPDIR")))
+
+    def config(self, text: str) -> Path:
+        path = self.root / "ansible.cfg"
+        path.write_text(text)
+        return path
+
+    def test_discovery_is_replaced_by_this_interpreter(self):
+        configs = [None, self.config("[ssh_connection]\npipelining = True\n")]
+        for config in configs:
+            self.assertEqual(programs.choose_interpreter({}, config)[0], sys.executable)
+        for discovery in ("auto", "auto_silent", "auto_legacy", "auto ; a comment"):
+            config = self.config(f"[defaults]\ninterpreter_python = {discovery}\n")
+            self.assertEqual(programs.choose_interpreter({}, config)[0], sys.executable)
+
+    def test_a_named_interpreter_stays(self):
+        config = self.config("[defaults]\ninterpreter_python = /opt/python\n")
+        chosen, reason = programs.choose_interpreter({}, config)
+        self.assertIsNone(chosen)
+        self.assertIn("/opt/python", reason)
+        environment = {"ANSIBLE_PYTHON_INTERPRETER": "auto"}
+        self.assertIsNone(programs.choose_interpreter(environment, None)[0])
+
+    def test_no_collections_means_none_at_all(self):
+        settings = programs.collections_environment([], self.root)
+        self.assertEqual(settings["ANSIBLE_COLLECTIONS_PATH"], str(self.root))
+        self.assertEqual(settings["ANSIBLE_COLLECTIONS_SCAN_SYS_PATH"], "False")
+
+    def test_a_locale_is_found_without_one_in_the_environment(self):
+        code = (
+            "import locale, os\n"
+            f"import sys; sys.path[:] = {sys.path!r}\n"
+            "from rules_ansible.launcher import programs\n"
+            "programs.ensure_utf8(os.environ)\n"
+            "print(locale.getlocale()[1])\n"
+        )
+        output = subprocess.run(
+            [sys.executable, "-c", code],
+            env={"LC_ALL": "C"},
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        self.assertEqual(output.strip().lower().replace("-", ""), "utf8")
+
+    def test_programs_need_no_path(self):
+        bin_directory = programs.write_programs(self.root / "a directory" / "bin")
+        script = bin_directory / ".program.py"
+        script.write_text("import sys; print(sys.argv[1:])")
+        output = subprocess.run(
+            [bin_directory / "ansible-playbook", "a b"],
+            env={},
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        self.assertEqual(output.strip(), "['ansible-playbook', 'a b']")
+
+
+if __name__ == "__main__":
+    unittest.main()

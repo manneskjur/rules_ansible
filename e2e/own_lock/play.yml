@@ -1,0 +1,21 @@
+---
+- name: Mitogen runs modules under the toolchain's Python
+  hosts: all
+  gather_facts: false
+  vars:
+    ansible_connection: local
+  tasks:
+    - name: Check the versions
+      ansible.builtin.assert:
+        that:
+          - ansible_version.full == '2.21.3'
+          - lookup('ansible.builtin.config', 'DEFAULT_STRATEGY') == 'mitogen_linear'
+
+    - name: Run a module
+      ansible.builtin.command: /bin/echo ran
+      register: ran
+      changed_when: false
+
+    - name: Check it
+      ansible.builtin.assert:
+        that: ran.stdout == 'ran'
