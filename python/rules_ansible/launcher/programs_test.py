@@ -60,6 +60,11 @@ class ProgramsTest(unittest.TestCase):
         expected = programs.HostPaths(("ANSIBLE_NEW",), (("new", "path"),), ("new",))
         self.assertEqual(programs.host_paths(definitions), [expected])
 
+    def test_a_host_path_that_nothing_can_replace_is_an_error(self):
+        definitions = {"SEALED": {"default": "/etc/ansible/sealed", "ini": []}}
+        with self.assertRaisesRegex(SystemExit, "reads SEALED from the host"):
+            programs.host_paths(definitions)
+
     def test_no_collections_means_none_at_all(self):
         settings = programs.collections_environment([], self.root)
         self.assertEqual(settings["ANSIBLE_COLLECTIONS_PATH"], str(self.root))

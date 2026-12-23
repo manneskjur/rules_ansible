@@ -49,12 +49,18 @@ class HostPaths:
 def host_paths(definitions: Mapping[str, Any]) -> list[HostPaths]:
     """Find these settings in the definitions of ansible-core's `config/base.yml`."""
     found = []
-    for definition in definitions.values():
+    for name, definition in definitions.items():
         paths = _HOST_PATH.findall(str(definition.get("default")))
+        if not paths:
+            continue
         variables = tuple(entry["name"] for entry in definition.get("env") or ())
-        if paths and variables:
-            keys = tuple((entry["section"], entry["key"]) for entry in definition.get("ini") or ())
-            found.append(HostPaths(variables, keys, tuple(dict.fromkeys(paths))))
+        if not variables:
+            sys.exit(
+                f"This ansible-core reads {name} from the host ({definition['default']}), and no"
+                " environment variable can change that. This version of rules_ansible can't run it"
+            )
+        keys = tuple((entry["section"], entry["key"]) for entry in definition.get("ini") or ())
+        found.append(HostPaths(variables, keys, tuple(dict.fromkeys(paths))))
     return found
 
 
