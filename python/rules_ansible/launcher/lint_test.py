@@ -9,7 +9,7 @@ from unittest import mock
 # Importing Ansible creates it. By default it is in the user's home, which a sandbox can forbid.
 os.environ["ANSIBLE_HOME"] = tempfile.mkdtemp(dir=os.environ.get("TEST_TMPDIR"))
 
-from ansiblelint import cli, config
+from ansiblelint import cli, config, file_utils
 from ansiblelint._internal.rules import BaseRule
 
 from rules_ansible.launcher import lint
@@ -92,7 +92,7 @@ class LintTest(unittest.TestCase):
             (stage / "templates").mkdir()
             (stage / path).write_text("---\n- name: Nothing\n")
             command = ["--offline", "--config-file", str(settings)]
-            early = [*config.DEFAULT_KINDS]
+            early, early_base = [*config.DEFAULT_KINDS], [*config.BASE_KINDS]
 
             def require() -> None:
                 with lint.require_kinds(told, stage, settings):
@@ -106,6 +106,11 @@ class LintTest(unittest.TestCase):
             with (
                 mock.patch.object(cli, "DEFAULT_KINDS", early),
                 self.assertRaisesRegex(TreeError, "for 'text' .*says 'tasks'"),
+            ):
+                require()
+            with (
+                mock.patch.object(file_utils, "BASE_KINDS", early_base),
+                self.assertRaisesRegex(TreeError, r"for 'tasks' \('text'\)"),
             ):
                 require()
             with (
