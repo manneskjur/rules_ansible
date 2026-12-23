@@ -8,3 +8,4 @@ local_path_override(
 
 bazel_dep(name = "gazelle", version = "0.55.0")
 bazel_dep(name = "rules_go", version = "0.66.0")
+bazel_dep(name = "rules_python", version = "2.5.2")

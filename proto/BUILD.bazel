@@ -1,4 +1,5 @@
 load("@gazelle//:def.bzl", "gazelle", "gazelle_binary")
+load(":launch.bzl", "launch")
 
 gazelle_binary(
     name = "gazelle_binary",
@@ -8,4 +9,10 @@ gazelle_binary(
 gazelle(
     name = "gazelle",
     gazelle = ":gazelle_binary",
+)
+
+launch(
+    name = "check",
+    program = ["@rules_ansible//python/rules_ansible/resolver:check"],
+    visibility = ["//visibility:public"],
 )
