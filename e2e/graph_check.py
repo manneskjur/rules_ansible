@@ -81,12 +81,6 @@ with Workspace("graph") as workspace:
         '"//shared:stamp.yml"',
         "reads shared/stamp.yml as tasks, but nothing checks what that refers to",
     )
-    refuses(
-        "BUILD.bazel",
-        '            "//lib:report",\n',
-        "",
-        "runs the Python module lib.report on the controller, which no file in its `edges` is",
-    )
     refuses(WEB_MAIN, "src: web.conf.j2", "src: gone.j2", "names gone.j2, which neither")
     refuses(
         WEB_MAIN,

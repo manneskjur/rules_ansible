@@ -87,9 +87,6 @@ DELIMITERS = tuple(
 #: Whatever a file is included as, `Extractor.extract` can read it as one of these.
 #: What a module's text without a name stands for, if it takes any.
 FREE_FORM = (("file",), ("cmd",))
-#: Ansible's variable for the interpreter that runs it, and what stands for its value.
-CONTROLLER_PYTHON = "ansible_playbook_python"
-PYTHON = "\x03"
 LOOKUP_FUNCTIONS = ("lookup", "query", "q")
 CONTENTS = ("tasks", "handlers", "vars", "template", "playbook", "meta")
 
@@ -101,8 +98,7 @@ class Reference:
     path: str
     line: int
     #: tasks, handlers, role, playbook, module, collection, lookup, or how a file is searched
-    #: for: file, first, glob, jinja, vars_dir, relative, beside_playbook, or python for a
-    #: module that the controller's Python runs
+    #: for: file, first, glob, jinja, vars_dir, relative or beside_playbook
     kind: str
     #: The reference as it is written, which also names it in a declaration.
     text: str
@@ -702,8 +698,6 @@ class Extractor:
 
     def _scan(self, value: Any, context: _Context, key: str = "") -> None:
         """Find the lookups, and the collections' filters and tests, in every string below `value`."""
-        if isinstance(value, (list, str)) and not isinstance(value, Opaque):
-            self._python(value, context)
         if isinstance(value, dict):
             line = _line(value, context.line)
             for name, member in value.items():
@@ -723,48 +717,6 @@ class Extractor:
             tree = self._parse(parse, value, context.line)
             self._lookups(tree, context, whole=True)
             self._anchors(tree, context, value)
-
-    def _python(self, value: Any, context: _Context) -> None:
-        """Find the modules that a command runs with the controller's Python."""
-        written = value if isinstance(value, list) else [value]
-        if not any(re.search(r"(^|\W)-[A-Za-z]*m\b", str(word)) for word in written):
-            return
-        scope = context.scope.binding({CONTROLLER_PYTHON: [PYTHON]})
-        commands = [value] if isinstance(value, list) else alternatives(value, scope)
-        if UNKNOWN in commands and "{{" in value:
-            # What a list starts with can be clear although the rest of it isn't.
-            lists = expressions.parse(value).find_all(nodes.List)
-            starts = [one for node in lists for one in evaluate(node, scope) if one is not UNKNOWN]
-            commands = [one for one in starts if PYTHON in one] or commands
-        for command in commands:
-            if isinstance(command, list):
-                words = [alternatives(word, scope) for word in command]
-            elif isinstance(command, str):
-                words = [[word.strip("'\"")] for word in re.split(r"[\s;|&()]+", command)]
-            elif CONTROLLER_PYTHON in str(value) and not re.search(r"\b(lookup|query|q)\(", value):
-                self._unknown(context.line, "python", str(value))
-                continue
-            else:
-                continue
-            for index, word in enumerate(words):
-                if PYTHON not in word:
-                    continue
-                rest = iter(words[index + 1 :])
-                for option in rest:
-                    if option in (["-W"], ["-X"]):
-                        next(rest, None)
-                    elif re.fullmatch(r"-[A-Za-z]*m", str(option[0])):
-                        self._python_module(next(rest, [UNKNOWN]), str(value), context.line)
-                        break
-                    elif option == ["-c"] or not str(option[0]).startswith("-"):
-                        break
-
-    def _python_module(self, names: list[Any], command: str, line: int) -> None:
-        for name in names:
-            if not isinstance(name, str) or not re.fullmatch(r"\w+(\.\w+)*", name):
-                self._unknown(line, "python", command)
-            else:
-                self.references.append(Reference(self.path, line, "python", f"-m {name}", (name,)))
 
     def _parse(
         self, parse: Callable[[str], nodes.Template], text: str, line: int
@@ -864,12 +816,6 @@ class Extractor:
                 flat += value if isinstance(value, list) else [value]
             return flat
 
-        if name in ("pipe", "lines"):
-            scope = context.scope.binding({CONTROLLER_PYTHON: [PYTHON]})
-            for term in terms:
-                for command in evaluate(term, scope) if isinstance(term, nodes.Node) else ():
-                    if isinstance(command, str):
-                        self._python(command, context)
         if name not in LOOKUPS:
             if name not in FILELESS_LOOKUPS:
                 self._unknown(context.line, "lookup", text)

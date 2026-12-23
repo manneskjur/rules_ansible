@@ -26,8 +26,6 @@ ansible_playbook(
             "//roles/web:web.tasks/facts.yml",
             "//shared:shared.stamp.j2",
             "//shared:shared.stamp.yml",
-            # What a command runs by its name.
-            "//lib:report",
         ],
     },
 )

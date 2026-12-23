@@ -348,28 +348,6 @@ class ReferencesTest(unittest.TestCase):
         text = "- action: {module: script, _raw_params: x.sh one}"
         self.assertEqual(self.names(text), [("file", ["x.sh"])])
 
-    def test_modules_that_the_controller_runs(self):
-        python = "{{ ansible_playbook_python }}"
-        for text, expected in {
-            f"- command: {{argv: ['{python}', -m, a.b, --x]}}": ["a.b"],
-            f"- command: '{python} -I -W error -m a.b c'": ["a.b"],
-            f"- shell: cd /x && '{python}' -m a.b | {python} -m c": ["a.b", "c"],
-            "- command: {argv: '{{ start + [x] }}'}\n"
-            f"  vars: {{start: ['{python}', -m, a.b]}}": ["a.b"],
-            "- debug: {msg: \"{{ lookup('pipe', ansible_playbook_python ~ ' -m a.b') }}\"}": [
-                "a.b"
-            ],
-            f"- command: {{argv: ['{python}', -m, '{{{{ m }}}}']}}": [None],
-            """- command: {argv: '{{ [ansible_playbook_python, "-m", "a"] + x }}'}""": ["a"],
-            """- command: {argv: '{{ f(ansible_playbook_python) + ["-m", "a"] }}'}""": [None],
-            f"- command: '{python} -c \"import a\" -m b'": [],
-            f"- command: '{python} run.py -m b'": [],
-            "- command: python3 -m a.b": [],
-        }.items():
-            with self.subTest(text):
-                found = [n and n[0] for k, n in self.names(text) if k == "python"]
-                self.assertEqual(list(dict.fromkeys(found)), expected)
-
     def test_references_survive_json(self):
         text = """
             - include_role: {name: a, tasks_from: b}
