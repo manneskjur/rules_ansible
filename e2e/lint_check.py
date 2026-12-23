@@ -55,7 +55,10 @@ def finds() -> None:
 
         # Mistakes in every file are found once, each by the test of the target that has the file.
         task_files = {workspace.root / path for path in {"prepare.yml", *MISJUDGED}}
+        lengths = {}
         for tasks in task_files | {*workspace.root.glob("**/tasks/*.yml")}:
+            path = tasks.relative_to(workspace.root).as_posix()
+            lengths[path] = len(tasks.read_text().splitlines())
             tasks.write_text(tasks.read_text() + BAD_TASKS)
         for variables in [
             *workspace.root.glob("roles/*/defaults/main.yml"),
@@ -80,12 +83,19 @@ def finds() -> None:
         together = found.pop(everything)
         separate = [finding for part in found.values() for finding in part]
         misjudged = {finding for finding in separate if finding[0] in MISJUDGED}
-        rules = {path: {rule for file, _, rule in separate if file == path} for path in written}
+        # The rule, and the line among those that were added.
+        added = {
+            path: {
+                (rule, int(line.partition(":")[0]) - length)
+                for file, line, rule in separate
+                if file == path
+            }
+            for path, length in lengths.items()
+        }
+        expected = added["shared/tasks/announce.yml"]
+        assert ("no-shouting", 4) in expected, expected
         for path in MISJUDGED:
-            assert rules[path] == rules["shared/tasks/announce.yml"] > {"no-shouting"}, (
-                path,
-                rules,
-            )
+            assert added[path] == expected, (path, added[path], expected)
         separate = [finding for finding in separate if finding not in misjudged]
         written -= MISJUDGED
         assert set(separate) == together, set(separate) ^ together

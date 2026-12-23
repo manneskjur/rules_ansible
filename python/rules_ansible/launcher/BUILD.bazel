@@ -74,7 +74,22 @@ py_test(
     srcs = ["lint_test.py"],
     python_version = PYTHON_VERSION,
     target_compatible_with = NOT_WINDOWS,
-    deps = [":launcher"],
+    deps = [
+        ":launcher",
+        "//ansible:current_lint",
+    ],
+)
+
+py_test(
+    name = "steps_test",
+    size = "small",
+    srcs = ["steps_test.py"],
+    python_version = PYTHON_VERSION,
+    target_compatible_with = NOT_WINDOWS,
+    deps = [
+        ":launcher",
+        "//python/rules_ansible/resolver",
+    ],
 )
 
 py_test(

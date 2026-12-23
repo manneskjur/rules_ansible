@@ -2,3 +2,12 @@
 - name: Restart the app
   ansible.builtin.debug:
     msg: Restarting
+  register: app_restart
+  listen: Restart everything
+
+# In tasks, the rule `no-handler` would report this.
+- name: Say that it restarted
+  ansible.builtin.debug:
+    msg: Restarted
+  when: app_restart is changed
+  listen: Restart everything

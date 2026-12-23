@@ -6,7 +6,7 @@ import logging
 import os
 import re
 import sys
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
 from rules_ansible.launcher import programs
@@ -29,9 +29,11 @@ def run(tree: Tree, stage: Path, arguments: Sequence[str]) -> None:
         options += ["--exclude", exactly(str(stage / path))]
     refuse_undescribed([tree.staged_path(runfile) for runfile in tree.plain], stage, config)
     tasks = [tree.staged_path(runfile) for runfile in tree.tasks]
-    tell_kinds(
+    command = [*options, *arguments, "--", *lintables]
+    told = tell_kinds(
         [("playbook", path) for path in playbooks] + [("tasks", path) for path in tasks], stage
     )
+    require_kinds(told, stage, config, command)
     crashes = Crashes()
     logger = logging.getLogger("ansiblelint._internal.rules")
     # Options such as `-q` set the level of its parents, and would hide the warnings.
@@ -39,7 +41,7 @@ def run(tree: Tree, stage: Path, arguments: Sequence[str]) -> None:
     crashes.watch(logger, config)
     sys.stderr.flush()
     try:
-        programs.run("ansible-lint", [*options, *arguments, "--", *lintables])
+        programs.run("ansible-lint", command)
     finally:
         if crashes.messages:
             print(
@@ -52,28 +54,56 @@ def run(tree: Tree, stage: Path, arguments: Sequence[str]) -> None:
             sys.exit(1)
 
 
-def tell_kinds(kinds: Iterable[tuple[str, str]], stage: Path) -> None:
+def tell_kinds(kinds: Iterable[tuple[str, str]], stage: Path) -> dict[str, str]:
     """Have ansible-lint take files for what the rules say they are.
 
     It goes by a file's name and directories, so it takes `playbook_steps.yml`
     for a playbook, and doesn't parse what is below `templates`. The project's
     own `kinds` still go first.
+
+    Returns the kind of each path.
     """
     from ansiblelint.config import BASE_KINDS, DEFAULT_KINDS
     from ansiblelint.file_utils import find_project_root
     from wcmatch.glob import escape
 
-    told, base = [], []
+    told: dict[str, str] = {}
+    default, base = [], []
     for kind, path in kinds:
         file = stage / path
         # Handlers have rules of their own.
         if kind == "tasks" and file.parent.name == "handlers":
             kind = "handlers"
         pattern = escape(os.path.relpath(file, find_project_root([str(file.parent)])[0]))
-        told.append({kind: pattern})
+        told[path] = kind
+        default.append({kind: pattern})
         base.append({"text/yaml": pattern})
-    DEFAULT_KINDS[:0] = told
+    DEFAULT_KINDS[:0] = default
     BASE_KINDS[:0] = base
+    return told
+
+
+def require_kinds(
+    told: Mapping[str, str], stage: Path, config: Path, command: Sequence[str]
+) -> None:
+    """Fail unless ansible-lint, run with `command`, takes each file for what it was told."""
+    if not told:
+        return
+    from ansiblelint.cli import get_config
+    from ansiblelint.config import options
+    from ansiblelint.file_utils import kind_from_path
+
+    options.kinds = _own_kinds(config)
+    decided = {path for path in told if kind_from_path(stage / path)}
+    options.kinds = get_config([*command]).kinds
+    for path, kind in told.items():
+        taken = kind_from_path(stage / path)
+        base = kind_from_path(stage / path, base=True)
+        if base != "text/yaml" or (taken != kind and path not in decided):
+            raise TreeError(
+                f"{path}: this version of ansible-lint takes the file for {taken!r} ({base!r}),"
+                f" though its rule says {kind!r}, so problems could be missing"
+            )
 
 
 def holds_steps(path: Path) -> bool:
@@ -114,7 +144,8 @@ class Crashes(logging.Handler):
             raise RuntimeError("a trial")
 
         methods = ("matchlines", "matchtasks", "matchyaml")
-        rule = type("Trial", (BaseRule,), dict.fromkeys(methods, crash))()
+        members = {"version_changed": "1.0.0", **dict.fromkeys(methods, crash)}
+        rule = type("Trial", (BaseRule,), members)()
         logger.addHandler(self)
         propagate, logger.propagate = logger.propagate, False
         try:
