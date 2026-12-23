@@ -27,6 +27,36 @@ PROGRAMS = {
 
 _INTERPRETER = "ANSIBLE_PYTHON_INTERPRETER"
 
+#: Settings that default to a place in /etc/ansible or /usr/share/ansible: the
+#: variable, the key in `ansible.cfg`, and a place below ANSIBLE_HOME instead.
+_HOST_PATHS = {
+    "ANSIBLE_INVENTORY": ("inventory", "hosts"),
+    "ANSIBLE_ROLES_PATH": ("roles_path", "roles"),
+    "ANSIBLE_LIBRARY": ("library", "plugins/modules"),
+    "ANSIBLE_MODULE_UTILS": ("module_utils", "plugins/module_utils"),
+    "ANSIBLE_DOC_FRAGMENT_PLUGINS": ("doc_fragment_plugins", "plugins/doc_fragments"),
+    **{
+        f"ANSIBLE_{kind.upper()}_PLUGINS": (f"{kind}_plugins", f"plugins/{kind}")
+        for kind in (
+            "action",
+            "become",
+            "cache",
+            "callback",
+            "cliconf",
+            "connection",
+            "filter",
+            "httpapi",
+            "inventory",
+            "lookup",
+            "netconf",
+            "strategy",
+            "terminal",
+            "test",
+            "vars",
+        )
+    },
+}
+
 
 def collections_environment(directories: Sequence[Path], empty: Path) -> dict[str, str]:
     """Settings that make `directories` the only place collections come from."""
@@ -36,22 +66,36 @@ def collections_environment(directories: Sequence[Path], empty: Path) -> dict[st
     }
 
 
-def private_environment(scratch: Path) -> dict[str, str]:
+def private_environment(
+    scratch: Path, environ: Mapping[str, str] | None = None, config: Path | None = None
+) -> dict[str, str]:
     """Settings that keep a program's state in `scratch`, away from the user's and the host's.
 
-    A setting in the caller's own `ansible.cfg` loses to these.
+    A path that `environ` or the `ansible.cfg` at `config` sets stays.
     """
+    environ = environ or {}
     home = scratch / "home"
-    config = scratch / "ansible.cfg"
-    home.mkdir(parents=True, exist_ok=True)
-    config.touch()
+    ansible_home = home / ".ansible"
+    ansible_home.mkdir(parents=True, exist_ok=True)
+    (ansible_home / "hosts").touch()
+    paths = {name: (key, str(ansible_home / path)) for name, (key, path) in _HOST_PATHS.items()}
+    # By default modules are copied below the account's home, not `HOME`. The
+    # target's shell expands this, so it is right for a remote host as well.
+    paths["ANSIBLE_REMOTE_TEMP"] = ("remote_tmp", "${HOME}/.ansible/tmp")
+    if "ANSIBLE_REMOTE_TMP" in environ:
+        del paths["ANSIBLE_REMOTE_TEMP"]
+    if config is None:
+        # An empty file, so Ansible does not go on to look in /etc/ansible.
+        config = scratch / "ansible.cfg"
+        config.touch()
     return {
+        name: path
+        for name, (key, path) in paths.items()
+        if name not in environ and not configured(config, key)
+    } | {
         "HOME": str(home),
         "XDG_CACHE_HOME": str(home / ".cache"),
-        "ANSIBLE_HOME": str(home / ".ansible"),
-        # By default modules are copied below the account's home, not `HOME`.
-        "ANSIBLE_REMOTE_TEMP": str(home / ".ansible" / "tmp"),
-        # An empty file, so Ansible does not go on to look in /etc/ansible.
+        "ANSIBLE_HOME": str(ansible_home),
         "ANSIBLE_CONFIG": str(config),
         # Bytecode would be written beside the declared inputs.
         "PYTHONDONTWRITEBYTECODE": "1",

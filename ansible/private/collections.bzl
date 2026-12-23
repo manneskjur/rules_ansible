@@ -4,6 +4,8 @@ load("//ansible:providers.bzl", "AnsibleCollectionInfo", "AnsibleInfo")
 
 LOCK_VERSION = 1
 
+_DEFAULT_HUB = "ansible_collections"
+
 def _fetched_collection_impl(ctx):
     files = depset(ctx.files.srcs, transitive = [d[AnsibleInfo].collections for d in ctx.attr.deps])
     return [
@@ -131,9 +133,17 @@ def _ansible_impl(module_ctx):
     hubs = {}
     for module in module_ctx.modules:
         for tag in module.tags.collections:
+            # Every module shares the extension's repository names. Only the root
+            # module may take the default, or a dependency could take it first.
+            if tag.name == _DEFAULT_HUB and not module.is_root:
+                fail("%s: set a `name` of its own in `ansible.collections`, such as %r. Only the root module can use %r." % (
+                    module.name,
+                    module.name + "_collections",
+                    _DEFAULT_HUB,
+                ))
             if tag.name in hubs:
-                fail("Two modules name a collections repository %r; `name` must differ" % tag.name)
-            hubs[tag.name] = True
+                fail("%s and %s both name a collections repository %r" % (hubs[tag.name], module.name, tag.name))
+            hubs[tag.name] = module.name
             collections = _read_lock(module_ctx, tag)
             for name, collection in collections.items():
                 _collection_repository(
@@ -158,8 +168,8 @@ _collections = tag_class(
             mandatory = True,
         ),
         "name": attr.string(
-            default = "ansible_collections",
-            doc = "The repository whose targets are the collections, such as `@ansible_collections//:ansible.posix`.",
+            default = _DEFAULT_HUB,
+            doc = "The repository whose targets are the collections, such as `@ansible_collections//:ansible.posix`. A module that others depend on must set its own.",
         ),
         "requirements": attr.label(
             doc = "The `requirements.yml` the lock was made from. Fetching fails if it has changed since.",

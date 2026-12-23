@@ -49,6 +49,10 @@ jobs:
         run: bazel test //...
         working-directory: e2e/graph
 
+      - name: Test a project with an older Python
+        run: bazel test //...
+        working-directory: e2e/older_python
+
       - name: Test failures and caching of the toolchain
         run: python3 e2e/toolchain_check.py
 
@@ -111,6 +115,23 @@ jobs:
         run: bazel test //... || test $? -eq 4
         shell: bash
         working-directory: e2e/toolchain
+
+  release:
+    name: release archive
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build the archive of a pretend tag
+        run: |
+          git tag v0.0.1
+          .github/workflows/release_prep.sh v0.0.1
+          mkdir unpacked
+          tar -xzf rules_ansible-v0.0.1.tar.gz -C unpacked
+
+      - name: Test it as the Bazel Central Registry does
+        run: bazel test //...
+        working-directory: unpacked/rules_ansible-0.0.1/e2e/toolchain
 
   lint:
     runs-on: ubuntu-latest

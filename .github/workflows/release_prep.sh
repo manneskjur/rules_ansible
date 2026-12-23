@@ -1,12 +1,22 @@
 #!/usr/bin/env bash
-# Writes rules_ansible-<tag>.tar.gz and prints the release notes.
+# Writes rules_ansible-<tag>.tar.gz, with the version in its MODULE.bazel, and
+# prints the release notes. It needs GNU tar.
 set -o errexit -o nounset -o pipefail
 
 tag=$1
 prefix="rules_ansible-${tag#v}"
 archive="rules_ansible-$tag.tar.gz"
 
-git archive --format=tar --prefix="$prefix/" "$tag" | gzip --no-name > "$archive"
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+git archive --format=tar --prefix="$prefix/" "$tag" | tar -x -C "$scratch"
+module="$scratch/$prefix/MODULE.bazel"
+sed -i "s/^    version = \"0\.0\.0\",\$/    version = \"${tag#v}\",/" "$module"
+grep -qF "    version = \"${tag#v}\"," "$module"
+
+# Fixed order, owners and times, so that a tag always gives the same archive.
+tar -c -C "$scratch" --sort=name --owner=0 --group=0 --numeric-owner \
+  --mtime="@$(git log -1 --format=%ct "$tag")" "$prefix" | gzip --no-name > "$archive"
 integrity="sha256-$(openssl dgst -sha256 -binary "$archive" | openssl base64 -A)"
 
 cat <<EOF
