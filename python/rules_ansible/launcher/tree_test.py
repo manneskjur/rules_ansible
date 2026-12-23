@@ -1,0 +1,64 @@
+import os
+import stat
+import tempfile
+import unittest
+from pathlib import Path
+
+from rules_ansible.launcher.tree import Tree, TreeError
+
+
+def mode(path: Path) -> int:
+    return stat.S_IMODE(path.stat().st_mode)
+
+
+class TreeTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(dir=os.environ.get("TEST_TMPDIR")))
+        self.addCleanup(os.umask, os.umask(0o022))
+
+    def tree(self, *lines: str) -> Tree:
+        """A tree whose files exist with modes that are wrong on purpose."""
+        manifest = self.root / "manifest"
+        manifest.write_text("".join(line + "\n" for line in ("workspace\tmain", *lines)))
+        for line in lines:
+            kind, _, path = line.partition("\t")
+            if kind == "file":
+                source = self.root / "runfiles" / path
+                source.parent.mkdir(parents=True, exist_ok=True)
+                source.write_text(path)
+                source.chmod(0o555)
+        return Tree.load(manifest)
+
+    def stage(self, tree: Tree) -> Path:
+        destination = self.root / "stage"
+        self.assertTrue(tree.stage((self.root / "runfiles").joinpath, destination))
+        return destination
+
+    def test_modes_ignore_the_source_and_the_umask(self):
+        tree = self.tree(
+            "file\tmain/roles/a/tasks/main.yml", "file\tmain/run.sh", "executable\tmain/run.sh"
+        )
+        for umask in (0o000, 0o077):
+            with self.subTest(umask=oct(umask)):
+                os.umask(umask)
+                stage = self.stage(tree)
+                self.assertEqual(mode(stage / "roles/a/tasks/main.yml"), 0o644)
+                self.assertEqual(mode(stage / "run.sh"), 0o755)
+                self.assertEqual(mode(stage / "roles/a"), 0o755)
+                self.assertEqual(mode(stage), 0o755)
+
+    def test_staging_twice_replaces_files(self):
+        tree = self.tree("file\tmain/a")
+        self.stage(tree)
+        self.assertEqual((self.stage(tree) / "a").read_text(), "main/a")
+
+    def test_files_of_other_repositories_are_apart(self):
+        self.assertEqual(self.tree().staged_path("other+/a/b"), "external/other+/a/b")
+
+    def test_an_unknown_entry_is_an_error(self):
+        with self.assertRaisesRegex(TreeError, "unknown entry"):
+            self.tree("other\tx")
+
+
+if __name__ == "__main__":
+    unittest.main()

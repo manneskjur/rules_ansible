@@ -1,0 +1,50 @@
+load("@aspect_rules_py//py:defs.bzl", "py_library")
+load("@rules_ansible//ansible:defs.bzl", "ansible_test")
+load("@rules_ansible//ansible:toolchain.bzl", "ansible_toolchain")
+
+# aspect_rules_py's packages have a provider of its own. With the flag set in
+# .bazelrc, its libraries also provide the one rules_python shares.
+py_library(
+    name = "ansible_core",
+    deps = [
+        "@packages//ansible_core",
+        "@packages//mitogen",
+    ],
+)
+
+py_library(
+    name = "ansible_lint",
+    deps = ["@packages//ansible_lint"],
+)
+
+ansible_toolchain(
+    name = "ansible",
+    ansible_core = ":ansible_core",
+    ansible_lint = ":ansible_lint",
+)
+
+ansible_test(
+    name = "mitogen_test",
+    srcs = [
+        "play.yml",
+        "strategy_plugins/mitogen_linear.py",
+    ],
+    args = [
+        "-i",
+        "one,two,",
+        "play.yml",
+    ],
+    config = "ansible.cfg",
+)
+
+ansible_test(
+    name = "lint_version_test",
+    args = ["--version"],
+    tool = "ansible-lint",
+)
+
+ansible_test(
+    name = "settings_test",
+    srcs = ["settings.yml"],
+    args = ["settings.yml"],
+)

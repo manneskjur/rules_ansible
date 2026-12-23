@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "requirements": [
+    "collections:",
+    "  - name: ansible.utils",
+    "    version: \"==6.0.0\"",
+    "  - name: ansible.netcommon"
+  ],
+  "collections": {
+    "ansible.netcommon": {
+      "version": "8.8.1",
+      "urls": [
+        "https://galaxy.ansible.com/api/v3/plugin/ansible/content/published/collections/artifacts/ansible-netcommon-8.8.1.tar.gz"
+      ],
+      "sha256": "7cd7a6f046ac59b7f23d557ba26414ff53525dc64b1de7d4fb5db637c68c8b5d",
+      "dependencies": [
+        "ansible.utils"
+      ]
+    },
+    "ansible.utils": {
+      "version": "6.0.0",
+      "urls": [
+        "https://galaxy.ansible.com/api/v3/plugin/ansible/content/published/collections/artifacts/ansible-utils-6.0.0.tar.gz"
+      ],
+      "sha256": "2ce5d0f18640b55bc2b6384334c26a099757df2e4cc7365dbbd5de25bc6c457d",
+      "dependencies": []
+    }
+  }
+}

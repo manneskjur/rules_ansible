@@ -1,0 +1,15 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_test")
+
+ansible_test(
+    name = "collections_test",
+    args = [
+        "-t",
+        "filter",
+        "ansible.utils.to_paths",
+    ],
+    tool = "ansible-doc",
+    deps = [
+        "@ansible_collections//:ansible.utils",
+        "@dependency//:collection",
+    ],
+)

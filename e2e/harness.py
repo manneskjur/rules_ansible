@@ -1,0 +1,74 @@
+"""Runs Bazel on an edited copy of an end-to-end module, to test failures and caching."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+from typing import Self
+
+E2E = Path(__file__).resolve().parent
+
+
+class Workspace:
+    """A scratch copy of `e2e/<name>` with a Bazel server of its own."""
+
+    def __init__(self, name: str):
+        self._scratch = tempfile.TemporaryDirectory(prefix=f"e2e-{name}-")
+        self.root = Path(self._scratch.name).resolve() / name
+        shutil.copytree(E2E / name, self.root, ignore=shutil.ignore_patterns("bazel-*"))
+        module = self.root / "MODULE.bazel"
+        module.write_text(
+            re.sub(
+                r'path = "(\.\./[^"]*)"',
+                lambda match: f'path = "{(E2E / name / match[1]).resolve()}"',
+                module.read_text(),
+            )
+        )
+        self.command = [os.environ.get("BAZEL", "bazel"), "--nohome_rc"]
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_) -> None:
+        self.bazel("clean", "--expunge")
+        self._scratch.cleanup()
+
+    def bazel(self, *arguments: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [*self.command, *arguments], cwd=self.root, text=True, capture_output=True, check=False
+        )
+
+    def replace(self, path: str, old: str, new: str) -> None:
+        file = self.root / path
+        text = file.read_text()
+        assert old in text, f"{path} does not contain {old!r}"
+        file.write_text(text.replace(old, new))
+
+    def test(self, *arguments: str) -> tuple[set[str], set[str]]:
+        """Run tests that must pass. Return those that ran and those that were cached."""
+        events = self.root.parent / "events.json"
+        events.unlink(missing_ok=True)
+        completed = self.bazel("test", f"--build_event_json_file={events}", *arguments)
+        assert completed.returncode == 0, completed.stderr + completed.stdout
+        ran, cached = set(), set()
+        for line in events.read_text().splitlines():
+            event = json.loads(line)
+            if result := event.get("testResult"):
+                label = event["id"]["testResult"]["label"]
+                reused = result.get("cachedLocally") or result.get("executionInfo", {}).get(
+                    "cachedRemotely"
+                )
+                (cached if reused else ran).add(label)
+        return ran, cached
+
+    def fails(self, *arguments: str) -> str:
+        """Run a command that must fail, and return what it said."""
+        completed = self.bazel(*arguments)
+        output = completed.stderr + completed.stdout
+        assert completed.returncode != 0, f"{arguments} succeeded:\n{output}"
+        return output

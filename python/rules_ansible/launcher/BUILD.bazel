@@ -1,0 +1,40 @@
+load("@rules_python//python:defs.bzl", "py_library", "py_test")
+load("//ansible/private:run.bzl", "NOT_WINDOWS")  # buildifier: disable=bzl-visibility
+
+exports_files(
+    ["main.py"],
+    visibility = ["//visibility:public"],
+)
+
+# Stages trees and starts Ansible programs. It has no Ansible of its own: add
+# //ansible:current or //ansible:current_lint.
+py_library(
+    name = "launcher",
+    srcs = [
+        "__init__.py",
+        "programs.py",
+        "tree.py",
+    ],
+    imports = ["../.."],
+    visibility = ["//visibility:public"],
+    deps = ["@rules_python//python/runfiles"],
+)
+
+py_test(
+    name = "tree_test",
+    srcs = ["tree_test.py"],
+    legacy_create_init = 0,
+    target_compatible_with = NOT_WINDOWS,
+    deps = [":launcher"],
+)
+
+py_test(
+    name = "programs_test",
+    srcs = ["programs_test.py"],
+    legacy_create_init = 0,
+    target_compatible_with = NOT_WINDOWS,
+    deps = [
+        ":launcher",
+        "//ansible:current",
+    ],
+)

@@ -1,0 +1,4 @@
+/bazel-*
+/e2e/*/bazel-*
+.bazelrc.user
+__pycache__/

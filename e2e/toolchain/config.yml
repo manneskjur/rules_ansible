@@ -1,0 +1,8 @@
+---
+- name: An interpreter that is named stays
+  hosts: one
+  gather_facts: false
+  tasks:
+    - name: Compare the setting
+      ansible.builtin.assert:
+        that: lookup('ansible.builtin.config', 'INTERPRETER_PYTHON') is match('/named/by/the/')

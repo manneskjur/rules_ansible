@@ -1,0 +1,9 @@
+line-length = 100
+target-version = "py313"
+extend-exclude = ["bazel-*"]
+
+[lint]
+extend-select = ["B", "I", "UP"]
+
+[lint.isort]
+known-first-party = ["rules_ansible", "tools"]

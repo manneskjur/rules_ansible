@@ -1,0 +1,34 @@
+---
+- name: The staged tree and the controller are the declared ones
+  hosts: one
+  gather_facts: false
+  tasks:
+    - name: Run a module
+      ansible.builtin.ping:
+
+    - name: Read the modes of staged files
+      ansible.builtin.stat:
+        path: "{{ playbook_dir }}/{{ item }}"
+      register: staged
+      loop:
+        - .
+        - hosts.yml
+        - files/probe.sh
+
+    - name: Compare them
+      ansible.builtin.assert:
+        that: staged.results | map(attribute='stat.mode') | list == ['0755', '0644', '0755']
+
+    - name: Run a staged program
+      ansible.builtin.command: "{{ playbook_dir }}/files/probe.sh"
+      register: probe
+      changed_when: false
+
+    - name: Check the interpreter, the home directory and a dependency's collection
+      ansible.builtin.assert:
+        that:
+          - probe.stdout == 'probed'
+          - lookup('ansible.builtin.config', 'INTERPRETER_PYTHON') == ansible_playbook_python
+          - lookup('ansible.builtin.config', 'COLLECTIONS_PATHS') | reject('search', 'runfiles') | list == []
+          - lookup('ansible.builtin.env', 'HOME') is search('ansible-')
+          - "{'a': {'b': 1}} | ansible.utils.to_paths == {'a.b': 1}"
