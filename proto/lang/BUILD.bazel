@@ -1,0 +1,14 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "lang",
+    srcs = ["lang.go"],
+    data = ["@rules_ansible//python/rules_ansible/resolver:check"],
+    importpath = "example.com/proto/lang",
+    visibility = ["//visibility:public"],
+    x_defs = {"checker": "$(rlocationpath @rules_ansible//python/rules_ansible/resolver:check)"},
+    deps = [
+        "@gazelle//language",
+        "@rules_go//go/runfiles",
+    ],
+)

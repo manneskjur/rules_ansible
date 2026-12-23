@@ -1,0 +1,21 @@
+name: prototype
+on:
+  push:
+    branches: [prototype-windows-resolver]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Run the resolver from a combined Gazelle binary
+        shell: bash
+        working-directory: proto
+        run: |
+          bazel run //:gazelle | tee out.txt
+          grep "names depends on the run" out.txt
