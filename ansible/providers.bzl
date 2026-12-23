@@ -55,6 +55,7 @@ AnsibleLintConfigInfo = provider(
     doc = "How a project runs ansible-lint.",
     fields = {
         "config": "File: the `ansible.cfg`, or None.",
+        "own": "list of File: `src` and the plain files that the configuration names, which no other rule describes.",
         "src": "File: the project's configuration of ansible-lint.",
     },
 )

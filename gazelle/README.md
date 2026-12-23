@@ -87,7 +87,7 @@ They apply to a directory and those below it. A wrong value stops the run.
 | `# gazelle:ansible_collections_repo name` | The repository of fetched collections. The default is `ansible_collections` |
 | `# gazelle:ansible_visibility //a:__pkg__,//b:__pkg__` | The visibility of new rules. The default is that of the package, or else public |
 | `# gazelle:ansible_validate_references warn` | Go on after an error. `none` prints nothing |
-| `# gazelle:ansible_lint_config //:lint_config` | Write an [`ansible_lint_test`](../README.md#run-ansible-lint) with this `ansible_lint_config` for each role, playbook, inventory and `ansible_tasks`. Without a label, stop doing so. There are none by default |
+| `# gazelle:ansible_lint_config //:lint_config` | Write an [`ansible_lint_test`](../README.md#run-ansible-lint) with this `ansible_lint_config` for each role, playbook, inventory and `ansible_tasks`, and for the configuration itself. Without a label, stop doing so. There are none by default |
 | `# gazelle:resolve ansible NAME LABEL` | The label for a role's name, a collection's name, or a file's path in the repository |
 | `# gazelle:resolve py MODULE LABEL` | The label for a Python module that a plugin imports |
 

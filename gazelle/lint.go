@@ -6,7 +6,7 @@ import (
 )
 
 // lint writes a lint test for each rule of this package that has content of its
-// own, if a directive names the configuration. The tests of removed rules go.
+// own, and for the configuration that a directive names, if there is one. The tests of removed rules go.
 func (g *generator) lint() {
 	tests := map[string][]*rule.Rule{}
 	for _, r := range g.existing(lintKind) {
@@ -26,7 +26,13 @@ func (g *generator) lint() {
 	if g.s.lintConfig == "" {
 		return
 	}
-	for _, r := range g.result.Gen {
+	rules := append([]*rule.Rule{}, g.result.Gen...)
+	for _, r := range g.existing(lintConfigKind) {
+		if label.New("", g.args.Rel, r.Name()).String() == g.s.lintConfig {
+			rules = append(rules, r)
+		}
+	}
+	for _, r := range rules {
 		target := g.linted(r)
 		if target == "" {
 			continue
@@ -50,7 +56,7 @@ func (g *generator) linted(r *rule.Rule) string {
 	switch kindOf(g.args.Config, r.Kind()) {
 	case roleKind:
 		return r.Name() + ".all"
-	case playbookKind, tasksKind, inventoryKind:
+	case playbookKind, tasksKind, inventoryKind, lintConfigKind:
 		return r.Name()
 	}
 	return ""

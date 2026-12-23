@@ -16,9 +16,16 @@ def _ansible_lint_config_impl(ctx):
         files = [ctx.file.src],
         python = ctx.attr.deps,
     )
+    own = [ctx.file.src] + [
+        file
+        for target in ctx.attr.data
+        if AnsibleInfo not in target
+        for file in target[DefaultInfo].files.to_list()
+        if not file.short_path.startswith("../")
+    ]
     return [
         info,
-        AnsibleLintConfigInfo(config = ctx.file.config, src = ctx.file.src),
+        AnsibleLintConfigInfo(config = ctx.file.config, own = own, src = ctx.file.src),
         DefaultInfo(files = depset([ctx.file.src])),
     ]
 
@@ -39,19 +46,32 @@ the directory that has it, or in the one above if that is `.config`.""",
 
 def _ansible_lint_files_impl(ctx):
     target = ctx.attr.target
-    entry = target[AnsibleEntryInfo]
     config = ctx.attr.config[AnsibleLintConfigInfo]
-    own = {path: None for path in entry.unit.files}
-    named = {staged_path(file): file for file in entry.files}
-    if entry.role != None and len(named) < len(own):
-        fail("%s: %s is a part of the role. Name the target with all of it, which ends in `.all`" % (ctx.label, target.label))
     workspace = ctx.workspace_name
+    playbooks = []
+    tasks = []
+    plain = []
+    if AnsibleEntryInfo in target:
+        entry = target[AnsibleEntryInfo]
+        paths = {path: None for path in entry.unit.files}
+        named = {staged_path(file): file for file in entry.files}
+        if entry.role != None and len(named) < len(paths):
+            fail("%s: %s is a part of the role. Name the target with all of it, which ends in `.all`" % (ctx.label, target.label))
+        playbooks = [file for path, file in named.items() if entry.kinds.get(path) == "playbook"]
+        tasks = [file for path, file in named.items() if entry.kinds.get(path) == "tasks"]
+    elif AnsibleLintConfigInfo in target:
+        paths = {staged_path(file): None for file in target[AnsibleLintConfigInfo].own}
+    elif AnsibleInfo in target:
+        fail("%s: %s can't be linted as a whole. Name its files instead" % (ctx.label, target.label))
+    else:
+        plain = target[DefaultInfo].files.to_list()
+        paths = {staged_path(file): None for file in plain}
 
     def own_file(file):
-        return runfile_path(file, workspace) if staged_path(file) in own else None
+        return runfile_path(file, workspace) if staged_path(file) in paths else None
 
     # Not `require_met`: a shared role is linted without what its callers supply.
-    info = merge_ansible_infos([target[AnsibleInfo], ctx.attr.config[AnsibleInfo]])
+    info = merge_ansible_infos(ansible_infos([target, ctx.attr.config]))
     return tree_providers(
         ctx,
         info,
@@ -61,7 +81,9 @@ def _ansible_lint_files_impl(ctx):
         inputs = info.checks,
         more = [
             ("own", info.files, own_file),
-            ("playbook", [file for path, file in named.items() if entry.kinds.get(path) == "playbook"], None),
+            ("playbook", playbooks, None),
+            ("tasks", tasks, None),
+            ("plain", plain, None),
             ("lint-config", [config.src], None),
             ("config", [config.config] if config.config else [], None),
         ],
@@ -71,28 +93,32 @@ _ansible_lint_files = rule(
     implementation = _ansible_lint_files_impl,
     attrs = {
         "config": attr.label(mandatory = True, providers = [AnsibleInfo, AnsibleLintConfigInfo]),
-        "target": attr.label(mandatory = True, providers = [AnsibleInfo, AnsibleEntryInfo]),
+        "target": attr.label(allow_files = True, mandatory = True),
     },
     provides = [AnsibleInfo, PyInfo],
 )
 
-def ansible_lint_test(name, target, config, args = [], require_modes = True, tags = [], **kwargs):
-    """Runs ansible-lint on one role, playbook, inventory or set of task files.
+def ansible_lint_test(name, target, config, args = [], tags = [], **kwargs):
+    """Runs ansible-lint on one role, playbook, inventory or set of files.
 
     The test sees everything that `target` reaches, but reports only on the
     target's own files. Give everything that you lint a test of its own.
     ansible-lint also checks the syntax of a playbook or role, so no other test
     has to.
 
+    Name the configuration itself as the target of one test, for its own YAML.
+    A file that no rule describes, such as `requirements.yml`, can be a target
+    too, or several in a `filegroup`. Playbooks and task files need their rules,
+    which know what they read.
+
     The test can't run while a reference in what it reaches lacks its edge: a
     file that ansible-lint doesn't find could hide problems.
 
     Args:
       name: the target's name.
-      target: an `ansible_playbook`, `ansible_tasks`, `ansible_inventory`, or the `<name>.all` of an `ansible_role`.
+      target: an `ansible_playbook`, `ansible_tasks`, `ansible_inventory`, the `<name>.all` of an `ansible_role`, an `ansible_lint_config`, or plain files.
       config: an `ansible_lint_config`.
       args: more arguments for ansible-lint.
-      require_modes: as for `ansible_test`.
       tags: as for `ansible_test`.
       **kwargs: `env`, `env_inherit`, and the attributes of any test.
     """
@@ -106,5 +132,4 @@ def ansible_lint_test(name, target, config, args = [], require_modes = True, tag
         visibility = ["//visibility:private"],
     )
     kwargs["tags"] = without_network(tags)
-    options = ["--mode=lint"] + ([] if require_modes else ["--any-modes"])
-    run_tree(ansible_program_test, name, "ansible-lint", ":%s.files" % name, [], options, args, kwargs)
+    run_tree(ansible_program_test, name, "ansible-lint", ":%s.files" % name, [], ["--mode=lint"], args, kwargs)

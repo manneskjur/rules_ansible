@@ -36,6 +36,7 @@ ansible_playbook(
     srcs = ["database.yml"],
     edges = {"database.yml": [
         "//roles/app_db",
+        ":prepare.prepare.yml",
         ":site",
     ]},
 )
@@ -44,6 +45,15 @@ ansible_tasks(
     name = "shared",
     srcs = ["shared/tasks/announce.yml"],
     visibility = ["//visibility:public"],
+)
+
+# Its file is above the role that it runs, and only the playbook that includes
+# it tells ansible-lint that it holds tasks.
+ansible_tasks(
+    name = "prepare",
+    srcs = ["prepare.yml"],
+    edges = {"prepare.yml": ["//roles/app_db"]},
+    roles_path = ["roles"],
 )
 
 ansible_inventory(
@@ -61,33 +71,35 @@ ansible_inventory(
     for target in [
         "database",
         "inventory",
+        "lint_config",
+        "prepare",
         "shared",
         "site",
     ]
 ]
 
-# The same content in one run, which lint_check.py compares with the tests above.
+ansible_lint_test(
+    name = "requirements_lint_test",
+    config = ":lint_config",
+    target = "requirements.yml",
+)
+
+# One run on all that ansible-lint finds by itself, which lint_check.py compares with the tests above.
 ansible_test(
     name = "everything_test",
     srcs = [
         ".ansible-lint",
         ".yamllint",
+        "requirements.yml",
     ] + glob(["lint_rules/*.py"]),
-    args = [
-        "--offline",
-        "site.yml",
-        "database.yml",
-        "group_vars",
-        "inventory",
-        "roles",
-        "shared",
-    ],
+    args = ["--offline"],
     config = ":config",
     python_deps = ["//lib:loud"],
     tool = "ansible-lint",
     deps = [
         ":database",
         ":inventory",
+        ":prepare",
         ":shared",
         ":site",
         "//roles/app:app.all",

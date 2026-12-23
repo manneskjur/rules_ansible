@@ -110,3 +110,9 @@ ansible_lint_test(
     config = ":lint_config",
     target = ":inventories_dev",
 )
+
+ansible_lint_test(
+    name = "lint_config_lint_test",
+    config = ":lint_config",
+    target = ":lint_config",
+)

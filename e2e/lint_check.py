@@ -34,16 +34,18 @@ with Workspace("lint") as workspace:
     everything = "//:everything_test"
     ran, _ = workspace.test("//...")
     one_by_one = ran - {everything}
-    assert len(one_by_one) == 7, ran
+    assert len(one_by_one) == 10, ran
 
     # An edit reruns the tests of what reaches the file, and no others.
     defaults = workspace.root / "roles/base/defaults/main.yml"
     defaults.write_text(defaults.read_text() + "base_group: nobody\n")
     ran, cached = workspace.test("//...")
-    assert cached == {"//:inventory_lint_test", "//:shared_lint_test"}, cached
+    assert cached == {
+        f"//:{name}_lint_test" for name in ("inventory", "lint_config", "requirements", "shared")
+    }, cached
 
     # Mistakes in every file are found once, each by the test of the target that has the file.
-    for tasks in workspace.root.glob("**/tasks/*.yml"):
+    for tasks in [workspace.root / "prepare.yml", *workspace.root.glob("**/tasks/*.yml")]:
         tasks.write_text(tasks.read_text() + BAD_TASKS)
     for variables in [
         *workspace.root.glob("roles/*/defaults/main.yml"),
@@ -52,14 +54,25 @@ with Workspace("lint") as workspace:
         variables.write_text(variables.read_text() + "BadName: 1\n")
     for playbook in ("site.yml", "database.yml"):
         workspace.replace(playbook, "- name: Install", "- name: install")
+    # This one is reported for the role's directory, not for a file.
+    workspace.replace(
+        "roles/app_db/meta/main.yml", "galaxy_info:\n", "galaxy_info:\n  role_name: App-DB\n"
+    )
+    written = {
+        path
+        for path in workspace.files("*.yml", ".ansible-lint", ".yamllint")
+        if path != "group_vars/vault.yml"  # The configuration excludes it.
+    }
+    for path in written:
+        file = workspace.root / path
+        file.write_text(file.read_text() + "# Spaces end this line.  \n")
     found = findings(workspace, *sorted(one_by_one), everything)
     together = found.pop(everything)
     separate = [finding for part in found.values() for finding in part]
     assert set(separate) == together, set(separate) ^ together
     assert len(separate) == len(together), "a finding is reported by two tests"
     files = {finding[0] for finding in together}
-    assert {"roles/app/tasks/main.yml", "roles/app_db/tasks/main.yml", "site.yml"} <= files, files
-    assert {"group_vars/all.yml", "inventory/group_vars/all.yml"} <= files, files
+    assert files == written | {"roles/app_db"}, files ^ (written | {"roles/app_db"})
     assert any(rule == "no-shouting" for _, _, rule in together), together
 
 with Workspace("lint") as workspace:
@@ -81,8 +94,9 @@ with Workspace("lint") as workspace:
     # Nor can a declaration hide a file that the syntax check reads.
     absent = "../../../shared/tasks/absent.yml"
     tasks = workspace.root / "roles/base/tasks/platform.yml"
+    written = tasks.read_text()
     tasks.write_text(
-        f"{tasks.read_text()}\n- name: Read a file that isn't there\n"
+        f"{written}\n- name: Read a file that isn't there\n"
         f"  ansible.builtin.import_tasks: {absent}\n"
     )
     refuses(
@@ -91,6 +105,36 @@ with Workspace("lint") as workspace:
         f'    runtime_paths = ["tasks/platform.yml::{absent}"],\n    visibility =',
         base,
         "tasks/absent.yml",
+    )
+    tasks.write_text(written)
+
+    # A rule that crashes finds nothing, and ansible-lint passes.
+    rule = "lint_rules/no_shouting.py"
+    crash = "Ignored exception from NoShoutingRule.matchtasks"
+    for arguments in ([], ["--test_arg=-q"]):
+        original = (workspace.root / rule).read_text()
+        workspace.replace(
+            rule, "return is_loud(", 'raise ValueError("oops")\n        return is_loud('
+        )
+        output = workspace.fails("test", "--test_output=errors", *arguments, base)
+        assert crash in output, output
+        assert "a rule of ansible-lint crashed" in output, output
+        (workspace.root / rule).write_text(original)
+
+    # Nothing knows what a playbook reads that has no rule of its own.
+    refuses(
+        "BUILD.bazel",
+        '"requirements.yml",\n)',
+        '"site.yml",\n)',
+        "//:requirements_lint_test",
+        "'playbook'",
+    )
+    refuses(
+        "BUILD.bazel",
+        '"requirements.yml",\n)',
+        '":config",\n)',
+        "//:requirements_lint_test",
+        "Name its files instead",
     )
     part = '":app.all"'
     refuses("roles/app/BUILD.bazel", part, '":app"', app, "Name the target with all of it")

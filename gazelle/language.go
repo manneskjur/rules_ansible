@@ -27,6 +27,8 @@ const (
 	collectionKind = "ansible_collection"
 	configKind     = "ansible_config"
 	lintKind       = "ansible_lint_test"
+	// lintConfigKind is written by hand.
+	lintConfigKind = "ansible_lint_config"
 )
 
 type ansibleLang struct {

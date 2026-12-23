@@ -1,0 +1,4 @@
+---
+- name: Prepare the database
+  ansible.builtin.include_role:
+    name: app_db

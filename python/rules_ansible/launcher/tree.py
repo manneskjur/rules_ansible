@@ -6,10 +6,20 @@ import shutil
 import stat
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from enum import IntEnum
 from pathlib import Path, PurePosixPath
 
 FILE_MODE = 0o644
 EXECUTABLE_MODE = 0o755
+
+
+class Modes(IntEnum):
+    """What a file system keeps of the modes that files are given."""
+
+    NONE = 0
+    #: Whether a file is executable, and no more. Buildbarn's workers have such file systems.
+    EXECUTABLE = 1
+    ALL = 2
 
 
 class TreeError(Exception):
@@ -33,6 +43,10 @@ class Tree:
     #: What to lint: the files to report on, the playbooks among them, and the configuration.
     own: list[str] = field(default_factory=list)
     playbooks: list[str] = field(default_factory=list)
+    #: Those among them that hold tasks, whatever their directory says.
+    tasks: list[str] = field(default_factory=list)
+    #: The files to report on that no rule describes.
+    plain: list[str] = field(default_factory=list)
     lint_config: str = ""
     #: The `ansible.cfg` that goes with it.
     config: str = ""
@@ -63,6 +77,10 @@ class Tree:
                 tree.own.append(value)
             elif kind == "playbook":
                 tree.playbooks.append(value)
+            elif kind == "tasks":
+                tree.tasks.append(value)
+            elif kind == "plain":
+                tree.plain.append(value)
             elif kind == "lint-config":
                 tree.lint_config = value
             elif kind == "config":
@@ -85,12 +103,12 @@ class Tree:
                 return f"{self.roots[source]}/{relative}"
         return path
 
-    def stage(self, find: Callable[[str], Path], destination: Path) -> bool:
-        """Copy the tree to `destination`. Return whether the file system kept the modes.
+    def stage(self, find: Callable[[str], Path], destination: Path) -> Modes:
+        """Copy the tree to `destination`. Return what the file system kept of the modes.
 
         `find` gives the path of a runfile, which can be a directory that a rule made.
         """
-        kept = True
+        kept = Modes.ALL
         made: set[Path] = set()
 
         def directory(path: Path) -> None:
@@ -100,7 +118,7 @@ class Tree:
             if path != destination:
                 directory(path.parent)
             path.mkdir(parents=path == destination, exist_ok=True)
-            kept &= _set_mode(path, EXECUTABLE_MODE)
+            kept = min(kept, _set_mode(path, EXECUTABLE_MODE))
             made.add(path)
 
         directory(destination)
@@ -117,7 +135,7 @@ class Tree:
                 target = destination / staged / source.relative_to(found)
                 directory(target.parent)
                 shutil.copyfile(source, target)
-                kept &= _set_mode(target, mode)
+                kept = min(kept, _set_mode(target, mode))
         return kept
 
     def link_roles(self, stage: Path, directory: Path) -> Path | None:
@@ -136,6 +154,10 @@ def _files(path: Path) -> list[Path]:
     return [file for child in sorted(path.iterdir()) for file in _files(child)]
 
 
-def _set_mode(path: Path, mode: int) -> bool:
+def _set_mode(path: Path, mode: int) -> Modes:
     path.chmod(mode)
-    return stat.S_IMODE(path.stat().st_mode) == mode
+    found = stat.S_IMODE(path.stat().st_mode)
+    if found == mode:
+        return Modes.ALL
+    is_executable = found & stat.S_IXUSR == mode & stat.S_IXUSR
+    return Modes.EXECUTABLE if is_executable else Modes.NONE
