@@ -1,9 +1,13 @@
 import logging
+import os
 import tempfile
 import unittest
 from fnmatch import fnmatch
 from pathlib import Path, PurePath
 from unittest import mock
+
+# Importing Ansible creates it. By default it is in the user's home, which a sandbox can forbid.
+os.environ["ANSIBLE_HOME"] = tempfile.mkdtemp(dir=os.environ.get("TEST_TMPDIR"))
 
 from ansiblelint import cli, config
 from ansiblelint._internal.rules import BaseRule
