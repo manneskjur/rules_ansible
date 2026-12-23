@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import jinja2
@@ -121,6 +121,8 @@ class Reference:
     collections: tuple[str, ...] | None = None
     #: For a module: the files it reads if its name stands for each of these.
     choices: tuple[tuple[str, tuple[Reference, ...]], ...] = ()
+    #: The variables that make it a reference, if only the directory that they hold does.
+    anchors: frozenset[str] = field(default=frozenset(), compare=False)
 
     @property
     def key(self) -> str:
@@ -499,9 +501,9 @@ class Extractor:
         if not isinstance(body, dict):
             self._unknown(context.line, "file", str(body))
             return
-        for field in body.values():
-            if isinstance(field, dict) and field.get("filename") and not field.get("content"):
-                self._path("file", field["filename"], context.scope, context.line, "files", None)
+        for part in body.values():
+            if isinstance(part, dict) and part.get("filename") and not part.get("content"):
+                self._path("file", part["filename"], context.scope, context.line, "files", None)
 
     def _unknown(self, line: int, kind: str, text: str) -> None:
         self.references.append(Reference(self.path, line, kind, text, None))
@@ -738,7 +740,15 @@ class Extractor:
                 ("glob", [path for path in paths if "*" in path]),
             ):
                 for names in _split(chosen):
-                    reference = Reference(self.path, line, kind, text, names, action=context.action)
+                    reference = Reference(
+                        self.path,
+                        line,
+                        kind,
+                        text,
+                        names,
+                        action=context.action,
+                        anchors=expressions.anchors_of(chosen) - MAGIC_DIRECTORIES,
+                    )
                     self._anchored.append((source or text, reference))
             return bool(paths)
 
@@ -753,25 +763,27 @@ class Extractor:
             for child in node.iter_child_nodes():
                 inside(child, line)
 
-        def lost(node: nodes.Node, value: nodes.Node) -> None:
+        def lost(node: nodes.Node, value: nodes.Node, held: list[Any]) -> None:
             line = context.line if source is not None else node.lineno
             text = "{{ " + unparse(value) + " }}"
-            self._anchored.append((text, Reference(self.path, line, "file", text, None)))
+            anchors = expressions.anchors_of(held) - MAGIC_DIRECTORIES
+            self._anchored.append(
+                (text, Reference(self.path, line, "file", text, None, anchors=anchors))
+            )
 
         for node in tree.find_all((nodes.Filter, nodes.Call, nodes.BinExpr, nodes.Getitem)):
             if not _is_lookup(node) and expressions.is_lost(node, scope):
-                lost(node, node)
+                lost(node, node, [evaluate(part, scope) for part in expressions.operands(node)])
         for node in tree.find_all((nodes.Assign, nodes.For)):
             value = node.node if isinstance(node, nodes.Assign) else node.iter
-            if not isinstance(node.target, nodes.Name) and expressions.holds_anchor(
-                evaluate(value, scope)
-            ):
-                lost(node, value)
+            held = evaluate(value, scope)
+            if not isinstance(node.target, nodes.Name) and expressions.holds_anchor(held):
+                lost(node, value, held)
         for node in tree.find_all(nodes.AssignBlock):
             if node.filter is not None and expressions.holds_anchor(
-                expressions.text(node.body, scope)
+                held := expressions.text(node.body, scope)
             ):
-                lost(node, node.filter)
+                lost(node, node.filter, held)
         for output in tree.find_all(nodes.Output):
             for word in _words(output.nodes):
                 line = context.line if source is not None else word[0].lineno

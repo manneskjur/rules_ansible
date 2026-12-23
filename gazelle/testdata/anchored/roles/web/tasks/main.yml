@@ -1,0 +1,4 @@
+- ansible.builtin.set_fact:
+    recipe: "{{ repo_root | recipe_of(inputs) }}"
+  vars:
+    inputs: [one.txt]
