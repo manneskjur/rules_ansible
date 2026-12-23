@@ -1,0 +1,79 @@
+"""What each edit reruns, and which wrong targets fail, in e2e/graph."""
+
+from harness import Workspace
+
+WEB, DB, RENDER = "//:web_test", "//:db_test", "//:render_test"
+WEB_BUILD, WEB_MAIN = "roles/web/BUILD.bazel", "roles/web/tasks/main.yml"
+
+with Workspace("graph") as workspace:
+
+    def reruns(path: str, old: str, new: str, *expected: str) -> None:
+        workspace.replace(path, old, new)
+        ran, _ = workspace.test("//:all")
+        assert ran == set(expected), f"an edit of {path} reran {ran}"
+
+    def refuses(path: str, old: str, new: str, *messages: str) -> None:
+        original = (workspace.root / path).read_text()
+        workspace.replace(path, old, new)
+        output = workspace.fails("test", "//:web_test", "//:db_test", "//:render_test")
+        for message in messages:
+            assert message in output, f"expected {message!r} in:\n{output}"
+        (workspace.root / path).write_text(original)
+
+    ran, _ = workspace.test("//:all")
+    assert ran == {WEB, DB, RENDER}, ran
+
+    # One leaf task file of a role that two plays use, each through other files.
+    reruns("roles/web/tasks/install/posix.yml", "Install", "Install it", WEB)
+    reruns("roles/web/tasks/facts.yml", "Set a", "Set one", DB)
+    # What a role always loads.
+    reruns("roles/web/handlers/main.yml", "ansible.builtin.set_fact", "set_fact", WEB, DB)
+    reruns("inventory/group_vars/databases.yml", "5432", "5433", DB)
+    reruns("inventory/group_vars/vaulted.yml", "6162", "6163")
+    reruns("templates/motd.j2", "Welcome to", "{# #}Welcome to", RENDER)
+    reruns("collection/plugins/filter/twice.py", "text * 2", "2 * text", RENDER)
+    reruns("lib/loud.py", "def", "# Loud.\ndef", WEB, DB, RENDER)
+
+    refuses(
+        WEB_BUILD,
+        '            "templates/web.conf.j2",\n',
+        "",
+        "tasks/main.yml:5: reads roles/web/templates/web.conf.j2, which is not in its `edges`",
+    )
+    refuses(
+        WEB_MAIN,
+        "script: probe.sh",
+        "command: 'true'",
+        "nothing refers to 'files/probe.sh'; remove it from `edges`",
+    )
+    refuses(
+        WEB_MAIN,
+        "- name: Probe\n",
+        "- ansible.builtin.include_tasks: '{{ another }}'\n\n- name: Probe\n",
+        "what '{{ another }}' names depends on the run",
+        "'roles/web/tasks/main.yml::{{ another }}'",
+    )
+    refuses(WEB_MAIN, "src: web.conf.j2", "src: gone.j2", "names gone.j2, which neither")
+    refuses(
+        WEB_MAIN,
+        "ansible.builtin.meta: flush_handlers",
+        "ansible.posix.mount: {path: /x, state: mounted}",
+        "uses the collection ansible.posix, which is not in its `edges`",
+    )
+    refuses(
+        "BUILD.bazel",
+        '    supplies = {"//roles/render:tasks/main.yml::{{ render_template }}": ["templates/motd.j2"]},\n',
+        "",
+        "//roles/render:tasks/main.yml::{{ render_template }}",
+        "Name them in `supplies`",
+    )
+    # A role that really needs itself: listen.yml would run register.yml, which runs it.
+    refuses(
+        "roles/db/BUILD.bazel",
+        '"tasks/main.yml": [',
+        '"tasks/listen.yml": ["//roles/web:web.tasks/register.yml"],\n        "tasks/main.yml": [',
+        "cycle in dependency graph",
+        "//roles/db:db.tasks/listen.yml",
+    )
+
+print("graph: ok")

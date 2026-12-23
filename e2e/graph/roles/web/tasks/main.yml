@@ -1,0 +1,16 @@
+- name: Install for the platform
+  ansible.builtin.include_tasks: install/{{ web_platform }}.yml
+
+- name: Configure
+  ansible.builtin.template:
+    src: web.conf.j2
+    dest: "{{ web_directory }}/web.conf"
+    mode: "0644"
+  notify: Reload web
+
+- name: Run the reload now
+  ansible.builtin.meta: flush_handlers
+
+- name: Probe
+  ansible.builtin.script: probe.sh
+  changed_when: false

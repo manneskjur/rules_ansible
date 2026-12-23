@@ -1,0 +1,3 @@
+- name: Listen
+  ansible.builtin.set_fact:
+    db_listening_for: "{{ db_client }}"

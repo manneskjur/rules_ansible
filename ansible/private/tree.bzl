@@ -1,6 +1,9 @@
 """Describes a staged tree to the launcher."""
 
+load("@rules_python//python:defs.bzl", "PyInfo")
+load("@rules_python//python/api:api.bzl", "py_common")
 load("//ansible:providers.bzl", "AnsibleInfo")
+load(":content.bzl", "infos_and_files", "merge_ansible_infos", "require_met", "supply", "supply_targets")
 
 def _runfile(file):
     # The path below the runfiles root: `<repository>/<path>`, or `/<path>` for
@@ -13,31 +16,16 @@ def _collections_directory(file):
 def _root(root):
     return "%s\t%s" % root
 
-def merge_ansible_infos(infos, files = [], executables = [], roots = []):
-    """The AnsibleInfo of `infos` with more content of its own.
-
-    Args:
-      infos: AnsibleInfo providers.
-      files: Files, or depsets of them, to add.
-      executables: the members of `files` to stage with mode 0755.
-      roots: (source directory, staged directory) pairs to add.
-
-    Returns:
-      An AnsibleInfo.
-    """
-    return AnsibleInfo(
-        files = depset(files, transitive = [i.files for i in infos]),
-        executables = depset(executables, transitive = [i.executables for i in infos]),
-        collections = depset(transitive = [i.collections for i in infos]),
-        roots = depset(roots, transitive = [i.roots for i in infos]),
-    )
-
 def _ansible_tree_impl(ctx):
+    config = [ctx.attr.config] if ctx.attr.config else []
+    infos, files = infos_and_files(ctx.attr.deps + config)
     info = merge_ansible_infos(
-        [dep[AnsibleInfo] for dep in ctx.attr.deps],
-        files = ctx.files.srcs + ctx.files.executables,
+        infos,
+        files = ctx.files.srcs + ctx.files.executables + files,
         executables = ctx.files.executables,
     )
+    info = supply(info, ctx.attr.supplies)
+    require_met(ctx.label, info)
     lines = ctx.actions.args()
     lines.set_param_file_format("multiline")
     lines.add_all(info.files, map_each = _runfile, format_each = "file\t%s")
@@ -46,35 +34,53 @@ def _ansible_tree_impl(ctx):
     lines.add_all(info.roots, map_each = _root, format_each = "root\t%s")
     manifest = ctx.actions.declare_file(ctx.label.name + ".tree")
     ctx.actions.write(manifest, lines)
+    libraries = [target for target in config if PyInfo in target]
+    runfiles = ctx.runfiles([manifest], transitive_files = depset(transitive = [info.files, info.collections]))
     return [
         info,
+        py_common.get(ctx).merge_py_infos([target[PyInfo] for target in libraries]),
         DefaultInfo(
             files = depset([manifest]),
-            runfiles = ctx.runfiles([manifest], transitive_files = depset(transitive = [info.files, info.collections])),
+            runfiles = runfiles.merge_all([target[DefaultInfo].default_runfiles for target in libraries]),
         ),
     ]
 
-ansible_tree = rule(
+ansible_tree_rule = rule(
     implementation = _ansible_tree_impl,
-    doc = """Ansible content that the launcher stages as a tree of ordinary files.
-
-The tree keeps the workspace's layout. Every file has mode 0644, or 0755 if a
-target declares it executable, so nothing depends on the checkout's modes, its
-owner or the umask. List it in the `data` of any test; `ansible_test` and
-`ansible_binary` make their own.""",
     attrs = {
-        "deps": attr.label_list(
-            doc = "Ansible targets whose files to stage.",
-            providers = [AnsibleInfo],
-        ),
-        "executables": attr.label_list(
-            allow_files = True,
-            doc = "More files to stage, with mode 0755.",
-        ),
-        "srcs": attr.label_list(
-            allow_files = True,
-            doc = "More files to stage, with mode 0644.",
-        ),
-    },
-    provides = [AnsibleInfo],
+        "config": attr.label(allow_single_file = True),
+        "deps": attr.label_list(providers = [AnsibleInfo]),
+        "executables": attr.label_list(allow_files = True),
+        "srcs": attr.label_list(allow_files = True),
+        "supplies": attr.label_list(),
+    } | py_common.API_ATTRS,
+    provides = [AnsibleInfo, PyInfo],
 )
+
+def ansible_tree(name, deps = [], srcs = [], executables = [], config = None, supplies = {}, **kwargs):
+    """Ansible content that the launcher stages as a tree of ordinary files.
+
+    The tree keeps the workspace's layout. Every file has mode 0644, or 0755 if a
+    target declares it executable, so nothing depends on the checkout's modes, its
+    owner or the umask. List it in both the `data` and the `deps` of a Python
+    test: `deps` brings the libraries that the plugins in `config` import.
+    `ansible_test` and `ansible_binary` make their own.
+
+    Args:
+      name: the target's name.
+      deps: Ansible targets whose files to stage.
+      srcs: more files to stage, with mode 0644.
+      executables: more files to stage, with mode 0755.
+      config: an `ansible_config`, or an `ansible.cfg` file.
+      supplies: `//<package>:<file>::<reference>` of a role or task file in `deps` -> the files it reads here.
+      **kwargs: attributes of any target, such as `visibility`.
+    """
+    ansible_tree_rule(
+        name = name,
+        srcs = srcs,
+        config = config,
+        executables = executables,
+        supplies = supply_targets(name, supplies, testonly = kwargs.get("testonly", False)),
+        deps = deps,
+        **kwargs,
+    )

@@ -1,0 +1,15 @@
+- name: A role that renders a template of its caller
+  hosts: webservers
+  gather_facts: false
+  tasks:
+    - name: Render
+      ansible.builtin.include_role:
+        name: render
+      vars:
+        render_template: motd.j2
+
+    - name: The template is this playbook's
+      ansible.builtin.assert:
+        that:
+          - "'ab' | acme.tools.twice == 'abab'"
+          - lookup('file', lookup('env', 'TEST_TMPDIR') ~ '/rendered') == 'Welcome to example.org'

@@ -45,8 +45,15 @@ jobs:
         run: bazel test //...
         working-directory: e2e/own_lock
 
-      - name: Test failures and caching
+      - name: Test the dependency graph
+        run: bazel test //...
+        working-directory: e2e/graph
+
+      - name: Test failures and caching of the toolchain
         run: python3 e2e/toolchain_check.py
+
+      - name: Test failures and caching of the graph
+        run: python3 e2e/graph_check.py
 
   # What a remote worker may look like.
   no-python:
@@ -75,6 +82,10 @@ jobs:
         run: bazel test //...
         working-directory: e2e/toolchain
 
+      - name: Test the dependency graph
+        run: bazel test //...
+        working-directory: e2e/graph
+
       - name: Test Mitogen
         run: bazel test //...
         working-directory: e2e/own_lock
@@ -85,12 +96,17 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Ansible has no Windows controller, so its targets are skipped, not failed.
-      # Bazel exits with 4 when it finds no test to run.
+      # The resolver runs here; targets that need a controller are skipped.
       - name: Test the ruleset
-        run: bazel test --lockfile_mode=off //... || test $? -eq 4
+        run: bazel test --lockfile_mode=off //...
         shell: bash
 
+      - name: Check the dependency graph
+        run: bazel build //roles/... //inventory //shared
+        shell: bash
+        working-directory: e2e/graph
+
+      # Bazel exits with 4 when it finds no test to run.
       - name: Test the default toolchain
         run: bazel test //... || test $? -eq 4
         shell: bash

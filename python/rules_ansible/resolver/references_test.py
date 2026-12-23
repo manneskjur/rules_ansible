@@ -1,0 +1,228 @@
+import textwrap
+import unittest
+
+from rules_ansible.resolver.documents import ContentError
+from rules_ansible.resolver.expressions import ANCHOR, WILD
+from rules_ansible.resolver.references import Extractor
+
+
+def show(name: str) -> str:
+    return name.replace(WILD, "*").replace(ANCHOR, "|")
+
+
+def extract(kind: str, text: str, anchors=()):
+    return Extractor("f.yml", anchors).extract(kind, textwrap.dedent(text))
+
+
+class ReferencesTest(unittest.TestCase):
+    maxDiff = None
+
+    def names(self, text: str, kind: str = "tasks", anchors=()):
+        """(kind, names) of each reference; None where the run decides."""
+        return [
+            (r.kind, None if r.names is None else [show(n) for n in r.names])
+            for r in extract(kind, text, anchors)
+        ]
+
+    def include(self, value: str, extra: str = ""):
+        found = self.names(f"- include_tasks: {value}\n{textwrap.indent(extra, '  ')}")
+        self.assertEqual(len(found), 1, found)
+        return found[0][1]
+
+    def test_every_branch_of_a_conditional(self):
+        self.assertEqual(self.include("\"{{ 'a.yml' if x else 'b.yml' }}\""), ["a.yml", "b.yml"])
+        self.assertEqual(
+            self.include('"{% if x %}a{% else %}b{% endif %}.yml"'), ["a.yml", "b.yml"]
+        )
+        self.assertIsNone(self.include("\"{{ 'a.yml' if x else y }}\""))
+
+    def test_a_lookup_in_a_literal_dictionary(self):
+        value = "\"{{ {'Linux': 'posix.yml', 'Windows': 'windows.yml'}[ansible_facts.system] }}\""
+        self.assertEqual(self.include(value), ["posix.yml", "windows.yml"])
+        self.assertEqual(
+            self.include("\"{{ {'a': 'x.yml'}.get(k, 'y.yml') }}\""), ["x.yml", "y.yml"]
+        )
+
+    def test_a_name_with_a_literal_part(self):
+        self.assertEqual(self.include("inspect-{{ platform }}.yml"), ["inspect-*.yml"])
+        self.assertEqual(self.include("'{{ platform }}-inspect.yml'"), ["*-inspect.yml"])
+        self.assertEqual(self.include("os/{{ platform }}.yml"), ["os/*.yml"])
+
+    def test_a_name_that_could_be_anything(self):
+        for value in ("{{ x }}", "{{ x }}.yml", "{{ x }}/main.yml", "tasks/{{ x }}.yml"):
+            with self.subTest(value):
+                self.assertIsNone(self.include(f"'{value}'"))
+
+    def test_literal_loops(self):
+        self.assertEqual(self.include("'{{ item }}'", "loop: [a.yml, b.yml]"), ["a.yml", "b.yml"])
+        self.assertEqual(
+            self.include(
+                "'{{ part.file }}.yml'",
+                "with_items: [{file: a}, {file: b}]\nloop_control: {loop_var: part}",
+            ),
+            ["a.yml", "b.yml"],
+        )
+        self.assertEqual(
+            self.include("'{{ item }}'", "loop: \"{{ ['a.yml'] + ['b.yml'] }}\""),
+            ["a.yml", "b.yml"],
+        )
+        self.assertIsNone(self.include("'{{ item }}'", "loop: '{{ files }}'"))
+
+    def test_variables_of_the_task_and_its_blocks(self):
+        text = """
+            - vars: {name: a, file: "{{ name }}.yml"}
+              block:
+                - include_tasks: "{{ file }}"
+                  vars: {name: b}
+        """
+        self.assertEqual(self.names(text), [("tasks", ["b.yml"])])
+
+    def test_a_variable_that_names_itself(self):
+        self.assertIsNone(self.include("'{{ x }}'", "vars: {x: '{{ x }}'}"))
+
+    def test_fileglob(self):
+        text = "- debug: msg={{ query('ansible.builtin.fileglob', playbook_dir + '/roles/x/files' + '/*') }}"
+        self.assertEqual(self.names(text), [("glob", ["|playbook_dir|/roles/x/files/*"])])
+        text = "- copy: {src: '{{ item }}', dest: /x}\n  with_fileglob: [conf.d/*.conf]"
+        self.assertEqual(self.names(text), [("glob", ["conf.d/*.conf"])])
+
+    def test_first_found(self):
+        text = """
+            - include_vars: "{{ lookup('first_found', params) }}"
+              vars:
+                params:
+                  files: ["os-{{ ansible_distribution }}.yml", default.yml]
+                  paths: [vars]
+        """
+        self.assertEqual(self.names(text), [("first", ["vars/os-*.yml", "vars/default.yml"])])
+        reference = extract("tasks", text)[0]
+        self.assertEqual((reference.content, reference.folder), ("vars", "vars"))
+
+    def test_anchors(self):
+        text = "- copy: {src: '{{ repo_root }}/tools/a', dest: /a}"
+        self.assertEqual(self.names(text), [("file", None)])
+        self.assertEqual(
+            self.names(text, anchors=["repo_root"]), [("file", ["|repo_root|/tools/a"])]
+        )
+
+    def test_what_modules_read(self):
+        cases = {
+            "copy: src=a dest=/b": ["a"],
+            "copy: {content: x, dest: /b}": [],
+            "copy: {src: a, dest: /b, remote_src: true}": [],
+            "copy: {src: /etc/hosts, dest: /b}": [],
+            "assemble: {src: /parts, dest: /b}": [],
+            "script: run.sh --flag {{ x }}": ["run.sh"],
+            "unarchive: {src: 'https://example.com/a.tgz', dest: /b}": [],
+            "script: \"{{ (playbook_dir + '/x.py') | quote }} {{ y | quote }}\"": [
+                "|playbook_dir|/x.py"
+            ],
+            "action: copy src='a b' dest=/c": ["a b"],
+            "ansible.windows.win_powershell: {script: 'Get-Item x'}": [],
+            "command: cat {{ x }}": [],
+        }
+        for task, expected in cases.items():
+            with self.subTest(task):
+                files = [
+                    n for kind, names in self.names(f"- {task}") if kind == "file" for n in names
+                ]
+                self.assertEqual(files, expected)
+
+    def test_roles(self):
+        text = """
+            - include_role: {name: web, tasks_from: "{{ item }}"}
+              loop: [install, start]
+            - import_role: {name: "{{ role }}"}
+        """
+        references = extract("tasks", text)
+        self.assertEqual(
+            [(r.names, r.sections) for r in references],
+            [(("web",), (("tasks", "install"),)), (("web",), (("tasks", "start"),)), (None, ())],
+        )
+        play = "- hosts: all\n  roles: [a, {role: b, tags: x}]\n"
+        self.assertEqual(self.names(play, "playbook"), [("role", ["a"]), ("role", ["b"])])
+        meta = "dependencies: [a, {role: b}, {src: 'git+https://example.com/x'}]"
+        self.assertEqual(self.names(meta, "meta"), [("role", ["a"]), ("role", ["b"])])
+
+    def test_playbooks(self):
+        text = """
+            - import_playbook: other.yml
+            - hosts: all
+              vars_files: [a.yml, [b.yml, c.yml]]
+              handlers:
+                - include_tasks: h.yml
+        """
+        self.assertEqual(
+            self.names(text, "playbook"),
+            [
+                ("playbook", ["other.yml"]),
+                ("file", ["a.yml"]),
+                ("first", ["b.yml"]),
+                ("first", ["c.yml"]),
+                ("handlers", ["h.yml"]),
+            ],
+        )
+
+    def test_templates(self):
+        text = """
+            {% extends 'base.j2' %}
+            {% include ['a.j2', 'b.j2'] %}
+            {% for f in ['x', 'y'] %}{{ lookup('file', f) }}{% endfor %}
+            {{ value | ansible.utils.ipaddr }}
+        """
+        self.assertEqual(
+            sorted(self.names(text, "template")),
+            [
+                ("collection", ["ansible.utils"]),
+                ("file", ["a.j2", "b.j2"]),
+                ("file", ["base.j2"]),
+                ("file", ["x", "y"]),
+            ],
+        )
+        text = "#jinja2: variable_start_string: '[%', variable_end_string: '%]'\n[% lookup('file', 'a') %] {{ x"
+        self.assertEqual(self.names(text, "template"), [("file", ["a"])])
+
+    def test_collections(self):
+        text = """
+            - ansible.posix.mount: {path: /x, state: mounted}
+              when: x is community.general.a_test
+            - ansible.builtin.debug: {msg: "{{ lookup('community.general.dig', 'x') }}"}
+        """
+        self.assertEqual(
+            {names[0] for _, names in self.names(text)}, {"ansible.posix", "community.general"}
+        )
+
+    def test_encrypted_and_unsafe_values_say_nothing(self):
+        text = """
+            secret: !vault |
+              $ANSIBLE_VAULT;1.1;AES256
+              6162
+            raw: !unsafe "{{ lookup('file', 'a') }}"
+        """
+        self.assertEqual(self.names(text, "vars"), [])
+        self.assertEqual(self.names("$ANSIBLE_VAULT;1.1;AES256\n6162\n", "vars"), [])
+
+    def test_backslashes(self):
+        # Ansible doubles them in values, not in conditions or template files.
+        text = r"""
+            - copy: {content: "x", dest: '{{ home }}{{ "C:\Users" }}'}
+              when: x is match('^\d+')
+        """
+        self.assertEqual(self.names(text), [])
+        value = r"""'{{ x | replace("C:\Users", "") }}{% if x %}{% endif %}'"""
+        self.assertIsNone(self.include(value))
+
+    def test_a_key_is_the_reference_as_written(self):
+        reference = extract("tasks", "- name: x\n  include_tasks:\n    file: '{{ a }}'\n")[0]
+        self.assertEqual((reference.key, reference.line), ("f.yml::{{ a }}", 2))
+        reference = extract("tasks", "- debug: {msg: \"{{ lookup('file',a.b ~ '/c') }}\"}")[0]
+        self.assertEqual(reference.key, "f.yml::lookup('file', a.b ~ '/c')")
+
+    def test_errors_name_the_line(self):
+        for text in ("- a: b\n- c: d: e\n", "- debug: {msg: x}\n- debug: {msg: '{{ x'}\n"):
+            with self.subTest(text), self.assertRaisesRegex(ContentError, r"^f.yml:2: "):
+                extract("tasks", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

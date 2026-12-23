@@ -19,11 +19,13 @@ HERMETIC_PYTHON = {
 _MAIN = Label("//python/rules_ansible/launcher:main.py")
 _LAUNCHER = Label("//python/rules_ansible/launcher")
 
-def _program(rule, name, tool, deps, srcs, executables, config, options, tool_args, kwargs):
+def _program(rule, name, tool, deps, srcs, executables, config, supplies, options, tool_args, kwargs):
     ansible_tree(
         name = name + ".files",
-        srcs = srcs + ([config] if config else []),
+        srcs = srcs,
+        config = config,
         executables = executables,
+        supplies = supplies,
         deps = deps,
         tags = ["manual"],
         testonly = rule == py_test or kwargs.get("testonly", False),
@@ -41,6 +43,7 @@ def _program(rule, name, tool, deps, srcs, executables, config, options, tool_ar
         data = [tree] + ([config] if config else []) + kwargs.pop("data", []),
         deps = [
             _LAUNCHER,
+            tree,
             Label("//ansible:current_lint" if tool == "ansible-lint" else "//ansible:current"),
         ] + kwargs.pop("python_deps", []),
         config_settings = HERMETIC_PYTHON,
@@ -49,7 +52,7 @@ def _program(rule, name, tool, deps, srcs, executables, config, options, tool_ar
         **kwargs,
     )
 
-def ansible_binary(name, tool = "ansible-playbook", deps = [], srcs = [], executables = [], config = None, args = [], **kwargs):
+def ansible_binary(name, tool = "ansible-playbook", deps = [], srcs = [], executables = [], config = None, supplies = {}, args = [], **kwargs):
     """A runnable Ansible program with its interpreter, packages and collections from Bazel.
 
     `bazel run` starts it in the directory it was called from, on the files
@@ -62,13 +65,14 @@ def ansible_binary(name, tool = "ansible-playbook", deps = [], srcs = [], execut
       deps: Ansible targets, such as fetched collections.
       srcs: more files the program needs.
       executables: more files, staged with mode 0755.
-      config: the `ansible.cfg` to use. Without one, Ansible searches for its own.
+      config: the `ansible_config` or `ansible.cfg` to use. Without one, Ansible searches for its own.
+      supplies: files for the unmet references of `deps`, as for `ansible_tree`.
       args: arguments put before those given to `bazel run`.
       **kwargs: other `py_binary` attributes, and `python_deps`, more Python libraries for the controller.
     """
-    _program(py_binary, name, tool, deps, srcs, executables, config, ["--mode=run"], args, kwargs)
+    _program(py_binary, name, tool, deps, srcs, executables, config, supplies, ["--mode=run"], args, kwargs)
 
-def ansible_test(name, args, tool = "ansible-playbook", deps = [], srcs = [], executables = [], config = None, directory = None, require_modes = False, tags = [], **kwargs):
+def ansible_test(name, args, tool = "ansible-playbook", deps = [], srcs = [], executables = [], config = None, supplies = {}, directory = None, require_modes = False, tags = [], **kwargs):
     """Runs an Ansible program on a staged tree; it passes if the program succeeds.
 
     The program sees only the files declared here, staged with fixed modes, an
@@ -84,7 +88,8 @@ def ansible_test(name, args, tool = "ansible-playbook", deps = [], srcs = [], ex
       deps: Ansible targets to stage, including collections.
       srcs: more files to stage.
       executables: more files to stage with mode 0755.
-      config: the `ansible.cfg` to use.
+      config: the `ansible_config` or `ansible.cfg` to use.
+      supplies: files for the unmet references of `deps`, as for `ansible_tree`.
       directory: the staged directory to start in, relative to the workspace. Defaults to this package.
       require_modes: fail if the test's file system does not keep file modes, as on some remote workers.
       tags: Bazel tags. Add `requires-network` to allow the network.
@@ -99,4 +104,4 @@ def ansible_test(name, args, tool = "ansible-playbook", deps = [], srcs = [], ex
     if "requires-network" not in tags and "block-network" not in tags:
         tags = tags + ["block-network"]
     kwargs["tags"] = tags
-    _program(py_test, name, tool, deps, srcs, executables, config, options, args, kwargs)
+    _program(py_test, name, tool, deps, srcs, executables, config, supplies, options, args, kwargs)

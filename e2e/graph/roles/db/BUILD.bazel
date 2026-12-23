@@ -1,0 +1,18 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_role")
+
+ansible_role(
+    name = "db",
+    srcs = glob(
+        ["**"],
+        exclude = ["BUILD.bazel"],
+    ),
+    # web's tasks/register.yml runs this role's tasks/listen.yml. The roles need
+    # each other, but no task file needs itself.
+    edges = {
+        "tasks/main.yml": [
+            "//roles/web:web.context",
+            "//roles/web:web.tasks/register.yml",
+        ],
+    },
+    visibility = ["//visibility:public"],
+)

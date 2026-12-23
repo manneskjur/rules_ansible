@@ -1,0 +1,5 @@
+- name: Render the caller's template
+  ansible.builtin.template:
+    src: "{{ render_template }}"
+    dest: "{{ lookup('env', 'TEST_TMPDIR') }}/rendered"
+    mode: "0644"

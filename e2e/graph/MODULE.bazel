@@ -1,0 +1,14 @@
+"""Roles, playbooks and an inventory whose tests depend only on what their plays reach."""
+
+module(name = "e2e_graph")
+
+bazel_dep(name = "rules_ansible")
+local_path_override(
+    module_name = "rules_ansible",
+    path = "../..",
+)
+
+bazel_dep(name = "rules_python", version = "2.5.2")
+
+python = use_extension("@rules_python//python/extensions:python.bzl", "python")
+python.defaults(python_version = "3.13")

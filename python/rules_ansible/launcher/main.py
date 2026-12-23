@@ -69,6 +69,8 @@ def _test(options, tree, runfiles, workspace, collections, arguments) -> None:
         if options.require_modes:
             sys.exit(f"{message}, which this test requires")
         print(f"rules_ansible: {message}", file=sys.stderr)
+    if any(root.startswith("ansible_collections/") for root in tree.roots.values()):
+        collections = [stage, *collections]
     config = stage / tree.staged_path("/" + options.config) if options.config else None
     interpreter, reason = programs.choose_interpreter(os.environ, config)
     print(f"rules_ansible: modules run under {reason}", file=sys.stderr)

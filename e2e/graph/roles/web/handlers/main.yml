@@ -1,0 +1,3 @@
+- name: Reload web
+  ansible.builtin.set_fact:
+    web_reloaded: true

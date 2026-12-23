@@ -1,0 +1,21 @@
+- name: Databases
+  hosts: databases
+  gather_facts: false
+  vars:
+    repo_root: "{{ playbook_dir }}"
+  roles:
+    - db
+  tasks:
+    - name: Include a task file of a role that this play does not run
+      ansible.builtin.include_tasks: roles/web/tasks/facts.yml
+
+    - name: Include a shared task file
+      ansible.builtin.include_tasks: shared/stamp.yml
+
+    - name: Everything ran
+      ansible.builtin.assert:
+        that:
+          - db_listening_for == 'web'
+          - web_facts
+          - lookup('file', repo_root ~ '/shared/stamp.j2') is search('inventory_hostname')
+          - shared_stamp == 'stamp of db1'

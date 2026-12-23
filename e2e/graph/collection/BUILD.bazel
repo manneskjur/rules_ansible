@@ -1,0 +1,12 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_collection")
+
+ansible_collection(
+    name = "collection",
+    srcs = [
+        "galaxy.yml",
+        "plugins/filter/twice.py",
+    ],
+    collection = "tools",
+    namespace = "acme",
+    visibility = ["//visibility:public"],
+)

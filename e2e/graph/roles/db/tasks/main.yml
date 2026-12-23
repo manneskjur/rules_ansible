@@ -1,0 +1,4 @@
+- name: Let web register
+  ansible.builtin.include_role:
+    name: web
+    tasks_from: register
