@@ -26,5 +26,6 @@ assert staged == {
     "src/programs/rules_python_program.py",
     "src/programs/rules_python_program.txt",
     "src/tasks/from_tasks.py",
+    "src/tools/runs_program.py",
     "tools/names.py",
 }, staged

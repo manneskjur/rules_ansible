@@ -39,9 +39,11 @@ def _ansible_tree_impl(ctx):
     lines = ctx.actions.args()
     lines.set_param_file_format("multiline")
     lines.add(workspace, format = "workspace\t%s")
-    lines.add_all(info.files, map_each = runfile, format_each = "file\t%s", allow_closure = True)
-    lines.add_all(info.runfiles, map_each = own_runfile, format_each = "file\t%s", allow_closure = True)
-    lines.add_all(info.executables, map_each = runfile, format_each = "executable\t%s", allow_closure = True)
+
+    # The launcher lists the files of a directory itself, and refuses links out of it.
+    lines.add_all(info.files, map_each = runfile, format_each = "file\t%s", expand_directories = False, allow_closure = True)
+    lines.add_all(info.runfiles, map_each = own_runfile, format_each = "file\t%s", expand_directories = False, allow_closure = True)
+    lines.add_all(info.executables, map_each = runfile, format_each = "executable\t%s", expand_directories = False, allow_closure = True)
     lines.add_all(info.collections, map_each = collections_directory, format_each = "collections\t%s", uniquify = True, allow_closure = True)
     lines.add_all(info.roots, map_each = _pair, format_each = "root\t%s")
     lines.add_all(info.roles, map_each = _pair, format_each = "role\t%s")
@@ -54,7 +56,7 @@ def _ansible_tree_impl(ctx):
         OutputGroupInfo(_validation = depset(checked)),
         DefaultInfo(
             files = depset([manifest]),
-            runfiles = ctx.runfiles([manifest], transitive_files = depset(transitive = [info.files, info.collections, info.runfiles])),
+            runfiles = ctx.runfiles([manifest], transitive_files = depset(transitive = [info.files, info.collections, info.runfiles, info.tools])),
         ),
     ] + merge_libraries(libraries)
 

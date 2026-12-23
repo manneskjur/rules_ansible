@@ -53,4 +53,11 @@ with Workspace("toolchain") as workspace:
     workspace.replace(lock, "2ce5d0f1", "00000000")
     expect(workspace.fails("build", "//:hermetic_test"), "Checksum was")
 
+with Workspace("own_lock") as workspace:
+    # A rule's directory can't bring files of the host into the tree.
+    expect(
+        workspace.fails("test", "--test_output=errors", "//:escaping_test"),
+        "escaping/hosts links to",
+    )
+
 print("toolchain: ok")

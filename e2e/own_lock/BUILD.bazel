@@ -2,6 +2,7 @@ load("@rules_ansible//ansible:defs.bzl", "ansible_playbook", "ansible_tasks", "a
 load("@rules_ansible//ansible:toolchain.bzl", "ansible_toolchain")
 load("@rules_py//py:defs.bzl", "py_binary", "py_library", "py_test")
 load("@rules_python//python:defs.bzl", rules_python_binary = "py_binary", rules_python_library = "py_library", rules_python_test = "py_test")
+load(":directory.bzl", "directory")
 
 ansible_toolchain(
     name = "ansible",
@@ -103,6 +104,45 @@ py_library(
     ],
 )
 
+# It runs the program, so the launcher and environment are in its runfiles, but not staged.
+py_library(
+    name = "runs_program",
+    srcs = ["src/tools/runs_program.py"],
+    data = [":rules_py_program"],
+    imports = ["src/tools"],
+    deps = ["@rules_python//python/runfiles"],
+)
+
+directory(name = "made")
+
+directory(name = "programs")
+
+ansible_test(
+    name = "directory_test",
+    srcs = [
+        "directory.yml",
+        ":made",
+    ],
+    args = ["directory.yml"],
+    executables = [":programs"],
+)
+
+directory(
+    name = "escaping",
+    escapes = True,
+)
+
+# toolchain_check.py runs it, and it has to fail.
+ansible_test(
+    name = "escaping_test",
+    srcs = [
+        "directory.yml",
+        ":escaping",
+    ],
+    args = ["directory.yml"],
+    tags = ["manual"],
+)
+
 ansible_tasks(
     name = "shared",
     srcs = ["shared.yml"],
@@ -126,6 +166,7 @@ ansible_playbook(
         ":from_rules_python",
         ":rules_py_program",
         ":rules_python_program",
+        ":runs_program",
     ],
 )
 
