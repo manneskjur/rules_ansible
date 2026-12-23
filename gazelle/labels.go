@@ -242,7 +242,7 @@ func (l *ansibleLang) fileLabel(
 
 // plainLabel names a file that no rule of this extension has. If another package
 // doesn't export it but has a filegroup with it, that is the way to it. A target
-// that `from` can use goes before one that it can't.
+// that `from` can use goes before one that it can't, or that it may not be able to.
 func (l *ansibleLang) plainLabel(s *settings, from label.Label, pkg, file string) string {
 	name := relative(pkg, file)
 	if pkg == from.Pkg {
@@ -270,9 +270,12 @@ func (l *ansibleLang) plainLabel(s *settings, from label.Label, pkg, file string
 		}
 	}
 	isExported, isMentioned := false, false
+	// unread is an `exports_files` that may also have the file, preferably one that
+	// hides it.
+	var unread *target
 	for _, r := range rules {
 		rule := target{r, defaults}
-		isMentioned = isMentioned || defaults != nil && l.mentions(pkg, r, name)
+		isMentioned = isMentioned || defaults != nil && r.Kind() != "exports_files" && l.mentions(pkg, r, name)
 		switch r.Kind() {
 		case "exports_files":
 			values := r.Args()
@@ -282,12 +285,29 @@ func (l *ansibleLang) plainLabel(s *settings, from label.Label, pkg, file string
 			if len(values) > 0 && contains(l1(l.tree.expand(pkg, values[0])), name) {
 				isExported = true
 				consider(to, target{r, nil}.isVisible(pkg, from.Pkg), 0)
+			} else if len(values) > 0 && !isRead(values[0]) {
+				if one := (target{r, nil}); unread == nil || !one.isVisible(pkg, from.Pkg) {
+					unread = &one
+				}
 			}
 		case "filegroup":
 			if files := l1(l.tree.expand(pkg, r.Attr("srcs"))); contains(files, name) {
 				consider(label.New("", pkg, r.Name()), rule.isVisible(pkg, from.Pkg), len(files))
 			}
 		}
+	}
+	if unread != nil && !isExported {
+		if best != label.NoLabel && bestScore < 1<<30 {
+			return best.String()
+		}
+		// Its visibility goes before the default one, but only if it has the file.
+		if s.validate != "none" && !(unread.isVisible(pkg, from.Pkg) && isMentioned && allows(defaults, pkg, from.Pkg)) {
+			if l.unread[file] == nil {
+				l.unread[file] = map[string]bool{}
+			}
+			l.unread[file]["//"+from.Pkg] = true
+		}
+		return to.String()
 	}
 	// A default visibility is also that of the files that a rule names.
 	if !isExported && isMentioned {

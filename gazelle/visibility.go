@@ -162,6 +162,13 @@ func (l *ansibleLang) gather() {
 		}
 		l.problems[text] = problem{level: levels[where]}
 	}
+	for _, file := range sortedKeys(l.unread) {
+		text := fmt.Sprintf("%s: %s may not be able to use this file, because Gazelle can't work out what %s exports. Name the file"+
+			" there in a list in `exports_files`, or in a `filegroup` that is visible to what reads it",
+			file, few(sortedKeys(l.unread[file])), buildFile(l.tree.owner(file)))
+		l.problems[text] = problem{level: "warning"}
+	}
+	l.unread = map[string]map[string]bool{}
 	l.hidden, l.unexported = map[string]map[string]bool{}, map[string]unexported{}
 }
 

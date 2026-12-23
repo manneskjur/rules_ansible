@@ -1,0 +1,7 @@
+- ansible.builtin.copy: {src: "{{ playbook_dir }}/narrow/grouped.txt", dest: /srv}
+- ansible.builtin.copy: {src: "{{ playbook_dir }}/narrow/ungrouped.txt", dest: /srv}
+- ansible.builtin.copy: {src: "{{ playbook_dir }}/open/named.txt", dest: /srv}
+- ansible.builtin.copy: {src: "{{ playbook_dir }}/plain/any.txt", dest: /srv}
+- ansible.builtin.copy: {src: "{{ playbook_dir }}/globbed/any.txt", dest: /srv}
+- ansible.builtin.copy: {src: "{{ playbook_dir }}/open/skipped.txt", dest: /srv}
+- ansible.builtin.copy: {src: "{{ playbook_dir }}/twice/named.txt", dest: /srv}

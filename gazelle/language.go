@@ -54,6 +54,8 @@ type ansibleLang struct {
 	hidden map[string]map[string]bool
 	// unexported has the packages of files that others read but that they don't export.
 	unexported map[string]unexported
+	// unread has the packages that read a file whose package has exports that can't be read.
+	unread map[string]map[string]bool
 	// others has the rules that the extensions before this one wrote, by package.
 	others map[string][]*rule.Rule
 	// emptied are the BUILD files that have nothing left.
@@ -78,6 +80,7 @@ func NewLanguage() language.Language {
 		defaults:   map[string][]string{},
 		hidden:     map[string]map[string]bool{},
 		unexported: map[string]unexported{},
+		unread:     map[string]map[string]bool{},
 		others:     map[string][]*rule.Rule{},
 		problems:   map[string]problem{},
 	}

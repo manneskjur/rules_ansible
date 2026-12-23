@@ -67,6 +67,7 @@ So is what Bazel or the check would refuse in another package:
 
 - A target whose `visibility` leaves out the package that needs it.
 - A file that its package doesn't export. If there are several in a directory, a `filegroup` is shorter than `exports_files`. A `default_visibility` is only that of the files that some rule names.
+- A file whose package has an `exports_files` that Gazelle can't read, such as one with a comprehension, unless it is known to be visible anyway. This is only a warning. A `filegroup` that has the file and is visible to the reader goes first.
 - A template, task or variables file that refers to other files, if no Ansible target there has it. Add an `ansible_tasks` with the file in its `srcs`.
 
 If another extension writes that package for the first time in the same run, give it the visibility by its own directive, such as `# gazelle:python_visibility`.

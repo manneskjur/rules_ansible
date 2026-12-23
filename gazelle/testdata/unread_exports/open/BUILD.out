@@ -1,0 +1,10 @@
+package(default_visibility = ["//visibility:public"])
+
+exports_files(srcs = [file for file in FILES if file != "skipped.txt"])
+
+genrule(
+    name = "uses",
+    srcs = ["named.txt"],
+    outs = ["used.txt"],
+    cmd = "cp $< $@",
+)

@@ -206,6 +206,38 @@ func (t *tree) expand(pkg string, value bzl.Expr) []string {
 	return nil
 }
 
+// isRead says whether expand sees all of a list.
+func isRead(value bzl.Expr) bool {
+	switch value := value.(type) {
+	case *bzl.BinaryExpr:
+		return isRead(value.X) && isRead(value.Y)
+	case *bzl.ListExpr:
+		for _, item := range value.List {
+			if _, ok := item.(*bzl.StringExpr); !ok {
+				return false
+			}
+		}
+		return true
+	case *bzl.CallExpr:
+		if _, ok := rule.ParseGlobExpr(value); !ok {
+			return false
+		}
+		for _, arg := range value.List {
+			if assign, ok := arg.(*bzl.AssignExpr); ok {
+				if name, ok := assign.LHS.(*bzl.Ident); ok && name.Name != "include" {
+					continue
+				}
+				arg = assign.RHS
+			}
+			if list, ok := arg.(*bzl.ListExpr); !ok || !isRead(list) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
 // globs is the expression for any of some patterns of a Bazel glob.
 func globs(patterns []string) *regexp.Regexp {
 	all := []string{}
