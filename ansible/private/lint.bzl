@@ -44,6 +44,12 @@ the directory that has it, or in the one above if that is `.config`.""",
     provides = [AnsibleInfo, AnsibleLintConfigInfo],
 )
 
+def _has_tasks(entry, path):
+    if entry.role == None:
+        return entry.kinds.get(path) == "tasks"
+    below = path.removeprefix(entry.role + "/") if entry.role else path
+    return below.startswith(("tasks/", "handlers/")) and below.endswith((".yml", ".yaml"))
+
 def _ansible_lint_files_impl(ctx):
     target = ctx.attr.target
     config = ctx.attr.config[AnsibleLintConfigInfo]
@@ -58,7 +64,7 @@ def _ansible_lint_files_impl(ctx):
         if entry.role != None and len(named) < len(paths):
             fail("%s: %s is a part of the role. Name the target with all of it, which ends in `.all`" % (ctx.label, target.label))
         playbooks = [file for path, file in named.items() if entry.kinds.get(path) == "playbook"]
-        tasks = [file for path, file in named.items() if entry.kinds.get(path) == "tasks"]
+        tasks = [file for path, file in named.items() if _has_tasks(entry, path)]
     elif AnsibleLintConfigInfo in target:
         paths = {staged_path(file): None for file in target[AnsibleLintConfigInfo].own}
     elif AnsibleInfo in target:

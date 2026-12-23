@@ -1,0 +1,4 @@
+---
+- name: Say it
+  ansible.builtin.debug:
+    msg: Said

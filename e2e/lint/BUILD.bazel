@@ -37,6 +37,8 @@ ansible_playbook(
     edges = {"database.yml": [
         "//roles/app_db",
         ":prepare.prepare.yml",
+        ":steps.helpers/my_playbook_steps.yml",
+        ":steps.includes/templates/steps.yml",
         ":site",
     ]},
 )
@@ -54,6 +56,15 @@ ansible_tasks(
     srcs = ["prepare.yml"],
     edges = {"prepare.yml": ["//roles/app_db"]},
     roles_path = ["roles"],
+)
+
+# ansible-lint would take one for a playbook, and the other for text.
+ansible_tasks(
+    name = "steps",
+    srcs = [
+        "helpers/my_playbook_steps.yml",
+        "includes/templates/steps.yml",
+    ],
 )
 
 ansible_inventory(
@@ -75,8 +86,15 @@ ansible_inventory(
         "prepare",
         "shared",
         "site",
+        "steps",
     ]
 ]
+
+ansible_lint_test(
+    name = "hooks_lint_test",
+    config = ":lint_config",
+    target = ".pre-commit-config.yaml",
+)
 
 ansible_lint_test(
     name = "requirements_lint_test",
@@ -89,10 +107,17 @@ ansible_test(
     name = "everything_test",
     srcs = [
         ".ansible-lint",
+        ".pre-commit-config.yaml",
         ".yamllint",
         "requirements.yml",
     ] + glob(["lint_rules/*.py"]),
-    args = ["--offline"],
+    args = [
+        "--offline",
+        # By itself, ansible-lint misjudges what these hold.
+        "--exclude=helpers/",
+        "--exclude=includes/",
+        "--exclude=roles/app/tasks/templates/",
+    ],
     config = ":config",
     python_deps = ["//lib:loud"],
     tool = "ansible-lint",
@@ -102,6 +127,7 @@ ansible_test(
         ":prepare",
         ":shared",
         ":site",
+        ":steps",
         "//roles/app:app.all",
         "//roles/app_db:app_db.all",
         "//roles/base:base.all",

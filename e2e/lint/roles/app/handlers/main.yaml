@@ -1,0 +1,4 @@
+---
+- name: Restart the app
+  ansible.builtin.debug:
+    msg: Restarting

@@ -5,6 +5,12 @@
   tasks:
     - name: Prepare it
       ansible.builtin.include_tasks: prepare.yml
+
+    - name: Tell the steps
+      ansible.builtin.include_tasks: helpers/my_playbook_steps.yml
+
+    - name: Take the steps
+      ansible.builtin.include_tasks: includes/templates/steps.yml
   roles:
     - app_db
 

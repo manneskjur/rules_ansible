@@ -27,13 +27,16 @@ def run(tree: Tree, stage: Path, arguments: Sequence[str]) -> None:
     options = ["--offline", "--config-file", str(config)]
     for path in others(staged, own):
         options += ["--exclude", exactly(str(stage / path))]
-    refuse_undescribed([tree.staged_path(runfile) for runfile in tree.plain], stage)
-    tell_kinds([tree.staged_path(runfile) for runfile in tree.tasks], stage)
+    refuse_undescribed([tree.staged_path(runfile) for runfile in tree.plain], stage, config)
+    tasks = [tree.staged_path(runfile) for runfile in tree.tasks]
+    tell_kinds(
+        [("playbook", path) for path in playbooks] + [("tasks", path) for path in tasks], stage
+    )
     crashes = Crashes()
     logger = logging.getLogger("ansiblelint._internal.rules")
     # Options such as `-q` set the level of its parents, and would hide the warnings.
     logger.setLevel(logging.DEBUG if {"-v", "-vv"} & {*arguments} else logging.WARNING)
-    logger.addHandler(crashes)
+    crashes.watch(logger, config)
     sys.stderr.flush()
     try:
         programs.run("ansible-lint", [*options, *arguments, "--", *lintables])
@@ -49,28 +52,43 @@ def run(tree: Tree, stage: Path, arguments: Sequence[str]) -> None:
             sys.exit(1)
 
 
-def tell_kinds(tasks: Iterable[str], stage: Path) -> None:
-    """Have ansible-lint take files for tasks that it would take for any YAML.
+def tell_kinds(kinds: Iterable[tuple[str, str]], stage: Path) -> None:
+    """Have ansible-lint take files for what the rules say they are.
 
-    It knows a file outside a `tasks` directory as tasks only if it comes from
-    the playbook that includes it. The project's own `kinds` go first, and so
-    does every default but the one for any YAML.
+    It goes by a file's name and directories, so it takes `playbook_steps.yml`
+    for a playbook, and doesn't parse what is below `templates`. The project's
+    own `kinds` still go first.
     """
-    from ansiblelint.config import DEFAULT_KINDS
+    from ansiblelint.config import BASE_KINDS, DEFAULT_KINDS
     from ansiblelint.file_utils import find_project_root
     from wcmatch.glob import escape
 
-    any_yaml = next(
-        i for i, kind in enumerate(DEFAULT_KINDS) if kind.get("yaml", "")[:5] == "**/*."
+    told, base = [], []
+    for kind, path in kinds:
+        file = stage / path
+        # Handlers have rules of their own.
+        if kind == "tasks" and file.parent.name == "handlers":
+            kind = "handlers"
+        pattern = escape(os.path.relpath(file, find_project_root([str(file.parent)])[0]))
+        told.append({kind: pattern})
+        base.append({"text/yaml": pattern})
+    DEFAULT_KINDS[:0] = told
+    BASE_KINDS[:0] = base
+
+
+def holds_steps(path: Path) -> bool:
+    """Whether a file is a list of mappings, as task files and playbooks are."""
+    import yaml
+
+    try:
+        document = yaml.compose(path.read_text(encoding="utf-8"))
+    except (yaml.YAMLError, UnicodeDecodeError):
+        return False
+    return (
+        isinstance(document, yaml.SequenceNode)
+        and bool(document.value)
+        and all(isinstance(item, yaml.MappingNode) for item in document.value)
     )
-    DEFAULT_KINDS[any_yaml:any_yaml] = [
-        {
-            "tasks": escape(
-                os.path.relpath(stage / path, find_project_root([str((stage / path).parent)])[0])
-            )
-        }
-        for path in tasks
-    ]
 
 
 class Crashes(logging.Handler):
@@ -84,20 +102,72 @@ class Crashes(logging.Handler):
         if str(record.msg).startswith("Ignored exception from"):
             self.messages.append(record.getMessage())
 
+    def watch(self, logger: logging.Logger, path: Path) -> None:
+        """Start, once a rule that raises has shown that this ansible-lint logs it so.
 
-def refuse_undescribed(paths: Iterable[str], stage: Path) -> None:
+        `path` is any file.
+        """
+        from ansiblelint._internal.rules import BaseRule
+        from ansiblelint.file_utils import Lintable
+
+        def crash(*_):
+            raise RuntimeError("a trial")
+
+        methods = ("matchlines", "matchtasks", "matchyaml")
+        rule = type("Trial", (BaseRule,), dict.fromkeys(methods, crash))()
+        logger.addHandler(self)
+        propagate, logger.propagate = logger.propagate, False
+        try:
+            rule.getmatches(Lintable(path))
+        except RuntimeError:
+            self.messages.clear()
+        finally:
+            logger.propagate = propagate
+        if len(self.messages) != len(methods):
+            raise TreeError(
+                "this version of ansible-lint doesn't report a rule that crashes in the way that"
+                " rules_ansible knows, so problems could be missing"
+            )
+        self.messages.clear()
+
+
+def refuse_undescribed(paths: Iterable[str], stage: Path, config: Path) -> None:
     """Fail for plain files that read others, since nothing says whether those are here."""
     if not paths:
         return
-    from ansiblelint.file_utils import Lintable
+    from ansiblelint.config import DEFAULT_KINDS, options
+    from ansiblelint.file_utils import kind_from_path
 
+    # The project's `kinds` can say that a file is only YAML. The defaults say it of any other.
+    options.kinds = _own_kinds(config) + [
+        {"any": pattern} if kind == "yaml" and pattern.startswith(("**/*.", "**/.*.")) else entry
+        for entry in DEFAULT_KINDS
+        for kind, pattern in entry.items()
+    ]
     for path in paths:
-        kind = Lintable(stage / path).kind
+        kind = kind_from_path(stage / path)
         if kind in ("playbook", "tasks", "handlers"):
-            raise TreeError(
-                f"{path}: ansible-lint takes this for a file of the kind {kind!r}, which can read"
-                " others. Describe it with an `ansible_playbook` or `ansible_tasks`, and lint that"
-            )
+            looks = f"ansible-lint takes this for a file of the kind {kind!r}"
+        elif kind == "any" and holds_steps(stage / path):
+            looks = "this looks like tasks or a playbook"
+        else:
+            continue
+        raise TreeError(
+            f"{path}: {looks}, which can read other files. Describe it with an `ansible_playbook`"
+            " or `ansible_tasks`, and lint that. If it is something else, say so under `kinds` in"
+            f" the configuration of ansible-lint, such as `- yaml: '**/{Path(path).name}'`"
+        )
+
+
+def _own_kinds(config: Path) -> list[dict[str, str]]:
+    import yaml
+
+    try:
+        settings = yaml.safe_load(config.read_text(encoding="utf-8"))
+    except (yaml.YAMLError, UnicodeDecodeError):
+        return []  # ansible-lint reports it.
+    kinds = settings.get("kinds") if isinstance(settings, dict) else None
+    return kinds if isinstance(kinds, list) else []
 
 
 def to_lint(own: Iterable[str], playbooks: Sequence[str]) -> list[str]:

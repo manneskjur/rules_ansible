@@ -1,0 +1,4 @@
+---
+- name: Say what comes next
+  ansible.builtin.debug:
+    msg: The next steps

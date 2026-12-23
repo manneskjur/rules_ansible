@@ -7,7 +7,10 @@ ansible_role(
         exclude = ["BUILD.bazel"],
     ),
     edges = {
-        "tasks/finish.yml": ["//:shared.shared/tasks/announce.yml"],
+        "tasks/finish.yml": [
+            "//:shared.shared/tasks/announce.yml",
+            "tasks/templates/render.yml",
+        ],
         "tasks/main.yml": [
             "//roles/app_db",
             "tasks/finish.yml",
