@@ -42,7 +42,15 @@ func (l *ansibleLang) Resolve(
 	edges := edgesValue{}
 	for _, file := range sortedKeys(u.found.Needs) {
 		labels := []string{}
+		// The target that checks a file also has it for what reads it as text.
+		isChecked := map[string]bool{}
 		for _, one := range u.found.Needs[file] {
+			isChecked[one.File] = isChecked[one.File] || one.Content != ""
+		}
+		for _, one := range u.found.Needs[file] {
+			if one.File != "" && one.Content == "" && isChecked[one.File] {
+				continue
+			}
 			labels = append(labels, l.labels(c, ix, u, from, one)...)
 		}
 		if labels = sorted(labels); len(labels) > 0 {

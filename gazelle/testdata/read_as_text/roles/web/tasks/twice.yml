@@ -1,0 +1,4 @@
+- vars:
+    source: "{{ playbook_dir }}/templates/x.j2"
+  block:
+    - ansible.builtin.template: {src: "{{ source }}", dest: /etc/x}

@@ -18,6 +18,7 @@ ansible_role(
         ],
         "tasks/main.yml": [
             "tasks/install.yml",
+            "//deploy:shared.templates/motd.j2",
             "//deploy:site.yml",
         ],
         "templates/page.html.j2": ["templates/header.html.j2"],

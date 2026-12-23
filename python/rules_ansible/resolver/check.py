@@ -550,8 +550,11 @@ class Checker:
         )
 
     def _elsewhere(self, reference: Reference, path: str, edges: list[Edge]) -> None:
-        """Check that somebody checks a file of another target as what it is read as."""
-        for edge in edges:
+        """Check that somebody checks a file of another target as what it is read as.
+
+        Something else in the same file may read it as text, by an edge of its own.
+        """
+        for edge in [edge for edge in edges if edge.checked] or edges:
             if not edge.checked:
                 self.problem(
                     reference.where,

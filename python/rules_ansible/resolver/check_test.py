@@ -363,20 +363,21 @@ class CheckTest(unittest.TestCase):
         main = "roles/a/tasks/main.yml"
         path = "shared/x.conf"
         files = {main: "- template: {src: '{{ root }}/shared/x.conf', dest: /x}"}
+        plain = Edge("//shared:x.conf", frozenset({path}), checked=False)
+        checked = Edge("//shared:x", frozenset({path}))
+        template = Edge("//s:x", frozenset({path}), kinds=((path, "template"),))
         cases = [
-            (Edge("//shared:x", frozenset({path}), checked=False), "plain", "nothing checks"),
-            (Edge("//shared:x", frozenset({path})), "plain", None),
-            (Edge("//shared:x", frozenset({path})), "{% include 'y' %}", "checks it as plain data"),
-            (
-                Edge("//s:x", frozenset({path}), kinds=((path, "template"),)),
-                "{% include 'y' %}",
-                None,
-            ),
+            ([plain], "plain", "nothing checks"),
+            ([checked], "plain", None),
+            ([checked], "{% include 'y' %}", "checks it as plain data"),
+            ([template], "{% include 'y' %}", None),
+            ([plain, template], "{% include 'y' %}", None),
+            ([plain, checked], "{% include 'y' %}", "checks it as plain data"),
         ]
-        for edge, text, message in cases:
+        for edges, text, message in cases:
             with self.subTest(text, message=message):
                 problems = self.check(
-                    files, {main: [edge]}, elsewhere={path: text}, anchors={"root": ""}
+                    files, {main: edges}, elsewhere={path: text}, anchors={"root": ""}
                 )
                 self.assertEqual(len(problems), 0 if message is None else 1, problems)
                 self.assertIn(message or "", "".join(problems))

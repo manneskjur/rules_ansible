@@ -11,11 +11,13 @@ ansible_role(
     },
     edges = {
         "tasks/main.yml": [
+            "tasks/twice.yml",
             "//:site.yml",
             "//:tasks/both.yml",
             "//roles/above:above.files/motd",
             "//roles/above:tasks/main.yml",
         ],
+        "tasks/twice.yml": ["//:shared.templates/x.j2"],
     },
     visibility = ["//visibility:public"],
 )
