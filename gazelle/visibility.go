@@ -114,8 +114,14 @@ func (l *ansibleLang) gather() {
 				level, l.failed = "error", true
 			}
 		}
-		l.problems[fmt.Sprintf("%s: %s can't use this, because its `visibility` leaves that out", name, few(sortedKeys(l.hidden[name])))] =
-			problem{level: level}
+		text := fmt.Sprintf("%s: %s can't use this, because its `visibility` leaves that out", name, few(sortedKeys(l.hidden[name])))
+		if to, err := label.Parse(name); err == nil {
+			if r := l.targets[key(to.Pkg, to.Name)]; r != nil && strings.HasPrefix(r.Kind(), "py_") {
+				text += fmt.Sprintf(". If the Python extension writes that rule, add `# gazelle:python_visibility %s:__pkg__` to the BUILD file of //%s or one above",
+					sortedKeys(l.hidden[name])[0], to.Pkg)
+			}
+		}
+		l.problems[text] = problem{level: level}
 	}
 	type place struct{ pkg, dir string }
 	files, levels := map[place][]string{}, map[place]string{}

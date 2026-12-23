@@ -1,4 +1,4 @@
-error: //:one: //roles/web can't use this, because its `visibility` leaves that out
+error: //:one: //roles/web can't use this, because its `visibility` leaves that out. If the Python extension writes that rule, add `# gazelle:python_visibility //roles/web:__pkg__` to the BUILD file of // or one above
 error: //lib/many: other packages read many/a.txt, many/b.txt, many/c.txt and 2 more here, but the package doesn't export them. Add `filegroup(name = "files", srcs = glob(["many/*"]), visibility = ["//visibility:public"])` to the BUILD file of //lib
 error: lib/banner.j2: //roles/web reads this file, which refers to others, and no target checks those. Add `ansible_tasks(name = "shared", srcs = ["banner.j2"])` to the BUILD file of //lib
 error: lib/one.txt: other packages read this file, but its package doesn't export it. Add `exports_files(["one.txt"])` to the BUILD file of //lib
