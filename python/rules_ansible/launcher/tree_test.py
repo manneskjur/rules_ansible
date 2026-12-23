@@ -52,6 +52,15 @@ class TreeTest(unittest.TestCase):
         self.stage(tree)
         self.assertEqual((self.stage(tree) / "a").read_text(), "main/a")
 
+    def test_a_directory_is_staged_with_its_files(self):
+        tree = self.tree("file\tmain/made/a/b.txt")
+        tree.files = ["main/made"]
+        (self.root / "runfiles/main/made/none").mkdir()
+        stage = self.stage(tree)
+        self.assertEqual((stage / "made/a/b.txt").read_text(), "main/made/a/b.txt")
+        self.assertEqual(mode(stage / "made/a/b.txt"), 0o644)
+        self.assertEqual(mode(stage / "made/a"), 0o755)
+
     def test_files_of_other_repositories_are_apart(self):
         self.assertEqual(self.tree().staged_path("other+/a/b"), "external/other+/a/b")
 
