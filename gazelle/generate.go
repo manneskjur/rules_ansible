@@ -390,6 +390,10 @@ func (g *generator) project() {
 			extra = append(extra, content(l.tree.below(join(rel, name), true))...)
 		}
 	}
+	if len(playbooks) > 0 || hasConfig {
+		// It gets a BUILD file now, and has what the playbooks include.
+		l.tree.packages[rel] = true
+	}
 	shared := map[string]bool{}
 	for _, file := range playbooks {
 		u := g.playbook(file, rules[file], hasConfig, extra)
@@ -501,7 +505,6 @@ func (g *generator) inRole(file string) bool {
 	return false
 }
 
-// playbookOf is the playbook that a rule describes.
 // isMade says whether a name in this package is that of another rule, or of a file that one makes.
 func (g *generator) isMade(name string) bool {
 	made := func(rules []*rule.Rule) bool {
@@ -516,6 +519,7 @@ func (g *generator) isMade(name string) bool {
 	return made(g.args.OtherGen) || g.args.File != nil && made(g.args.File.Rules)
 }
 
+// playbookOf is the playbook that a rule describes.
 func playbookOf(pkg string, r *rule.Rule) string {
 	if name := r.AttrString("playbook"); name != "" && !isElsewhere(name) {
 		return join(pkg, strings.TrimPrefix(name, ":"))
