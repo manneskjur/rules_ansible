@@ -252,7 +252,18 @@ controller.python(version = "3.12")
 
 The packages can be any targets with the `PyInfo` of rules_py or rules_python, such as those of a rules_py `uv` hub or of `pip.parse`. If the hub has a `dep_group`, set it for the whole build in `.bazelrc`, as [e2e/own_lock](e2e/own_lock) does.
 
-rules_py brings Python 3.13. For another version, register an interpreter with its `python_interpreters` extension.
+Python 3.13 and 3.14 come with this module, and the default packages work on both. For another version you need packages of your own, and an interpreter:
+
+```starlark
+# MODULE.bazel
+interpreters = use_extension("@rules_py//py:extensions.bzl", "python_interpreters")
+interpreters.toolchain(python_version = "3.12")
+use_repo(interpreters, "python_interpreters")
+
+register_toolchains("@python_interpreters//:all")
+```
+
+If a version has no interpreter, or the default packages don't support it, Bazel says only `No matching toolchains found`.
 
 If your build runs actions on another platform than your own, such as remote Linux workers from a Mac, rules_py has to know the workers' C library. Set both flags on the execution platform, with the oldest version that your workers have:
 
@@ -267,11 +278,18 @@ platform(
 )
 ```
 
-Without them, the checks' own packages are built from source, and fail with `PySdistNativeBuild` and `build_tool failed`. The flags need a `bazel_dep` on `rules_py` in your module.
+Without `platform_libc` and `platform_version`, the checks' own packages are built from source, and fail with `PySdistNativeBuild` and `build_tool failed`. These flags need a `bazel_dep` on `rules_py` in your module.
 
 rules_py had the module name `aspect_rules_py` up to 2.0.0-alpha.10, and that counts as another rule set. If you still use it, set `common --@aspect_rules_py//py:emit_rules_python_providers`, and wrap the packages from its hub in a `py_library`.
 
-`@rules_ansible//ansible:current` is the registered controller as a Python library, and `:current_lint` adds ansible-lint. A Python target of your own that uses them needs the same `python_version`, set on the target or with `common --@rules_py//py:python_version=3.13` in `.bazelrc`.
+`@rules_ansible//ansible:current` is the registered controller as a Python library, and `:current_lint` adds ansible-lint. A Python target of your own that uses them needs the same `python_version`, set on the target or for the whole build.
+
+If your project's Python is also the controller's, set the version of both rule sets in `.bazelrc`. Otherwise the libraries in `deps` are built twice, once for your own targets and once for the controller:
+
+```
+common --@rules_py//py:python_version=3.13
+common --@rules_python//python/config_settings:python_version=3.13
+```
 
 ## Develop
 

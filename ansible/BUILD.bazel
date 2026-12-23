@@ -9,12 +9,11 @@ exports_files(glob(["*.bzl"]))
 
 toolchain_type(name = "toolchain_type")
 
-# The versions that requirements/uv.lock has packages for. As for rules_py's
+# The versions that the packages of requirements/uv.lock are tested on. As for rules_py's
 # interpreters, rules_python's version counts if rules_py's isn't set.
 BUNDLED_PYTHON = [
     "3.13",
     "3.14",
-    "3.15",
 ]
 
 [
