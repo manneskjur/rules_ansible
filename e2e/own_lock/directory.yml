@@ -1,0 +1,18 @@
+---
+- name: A directory that a rule made is staged with its files
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Look at them
+      ansible.builtin.stat:
+        path: "{{ playbook_dir }}/{{ item }}"
+      loop: [made/below/file.txt, made/link.txt, programs/below/file.txt]
+      register: files
+
+    - name: They are ordinary files, with a mode that depends on `executables` alone
+      ansible.builtin.assert:
+        that:
+          - item.stat.isreg
+          - item.stat.mode == ('0755' if 'programs/' in item.item else '0644')
+          - lookup('file', item.stat.path) == 'made'
+      loop: "{{ files.results }}"

@@ -44,7 +44,7 @@ ansible_binary(
 
 In a test:
 
-- Files are staged with mode 0644, or 0755 if listed in `executables`. The checkout's modes, its owner and the umask don't matter. A file system that can't keep modes fails the test, unless it sets `require_modes = False`.
+- Files are staged with mode 0644, or 0755 if listed in `executables`. The checkout's modes, its owner and the umask don't matter. A directory that a rule made gets one of the two for all its files, since Bazel doesn't keep which of them are executable. A link out of it fails the test. A file system that can't keep modes fails the test, unless it sets `require_modes = False`.
 - The home directory is empty, and only the collections in `deps` exist. Without `config`, no `ansible.cfg` is read. Inventories, roles and plugins in `/etc/ansible` and `/usr/share/ansible` are ignored.
 - Modules run under the toolchain's Python, because a remote worker may have none of its own. Inventory and play variables, `ANSIBLE_PYTHON_INTERPRETER` in `env`, and a path in `config` take precedence. The test log says which one was chosen.
 - The network is blocked where Bazel's sandbox can do so. The `requires-network` tag allows it.
