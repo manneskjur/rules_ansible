@@ -1,0 +1,39 @@
+load("@gazelle//:def.bzl", "gazelle_binary")
+load(":language.bzl", "limited_language")
+
+package(
+    default_testonly = True,
+    default_visibility = ["//:__subpackages__"],
+)
+
+gazelle_binary(
+    name = "gazelle_ansible",
+    languages = [
+        "@gazelle//language/bazel/visibility",
+        "//:gazelle",
+    ],
+)
+
+# It needs a C compiler, which Windows may not have.
+limited_language(
+    name = "python",
+    # The macro's `_main` isn't.
+    testonly = False,
+    library = "@rules_python_gazelle_plugin//python",
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)
+
+# What a repository with several languages has.
+gazelle_binary(
+    name = "gazelle_all",
+    languages = [
+        "@gazelle//language/bazel/visibility",
+        "@gazelle//language/proto",
+        "@gazelle//language/go",
+        ":python",
+        "//:gazelle",
+    ],
+)

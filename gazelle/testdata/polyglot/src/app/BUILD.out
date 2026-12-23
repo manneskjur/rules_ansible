@@ -1,0 +1,18 @@
+load("@rules_python//python:defs.bzl", "py_library")
+
+exports_files(["run.py"])
+
+py_library(
+    name = "app",
+    srcs = [
+        "__init__.py",
+        "client.py",
+        "run.py",
+    ],
+    imports = [".."],
+    visibility = [
+        "//ops:__subpackages__",
+        "//src:__subpackages__",
+    ],
+    deps = ["@pip//requests"],
+)

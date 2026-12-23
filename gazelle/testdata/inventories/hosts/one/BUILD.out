@@ -1,0 +1,14 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_inventory")
+
+ansible_inventory(
+    name = "one",
+    srcs = [
+        "hosts.ini",
+        "key.pub",
+    ],
+    edges = {
+        "group_vars/all/vars.yml": ["key.pub"],
+    },
+    vars = glob(["group_vars/**"]),
+    visibility = ["//visibility:public"],
+)

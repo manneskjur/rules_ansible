@@ -1,0 +1,1 @@
+a: "{{ lookup('file', inventory_dir ~ '/key.pub') }}"

@@ -1,0 +1,103 @@
+load("@gazelle//:def.bzl", "gazelle_generation_test")
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+load("//private:launch.bzl", "python_launch")
+
+CASES = [
+    "collection",
+    "crlf",
+    "directive",
+    "emptied",
+    "inventories",
+    "maintained",
+    "missing",
+    "project",
+    "warned",
+]
+
+go_library(
+    name = "gazelle",
+    srcs = [
+        "config.go",
+        "generate.go",
+        "labels.go",
+        "language.go",
+        "resolve.go",
+        "server.go",
+        "tree.go",
+        "values.go",
+        "visibility.go",
+    ],
+    data = [":launch"],
+    importpath = "github.com/manneskjur/rules_ansible/gazelle",
+    visibility = ["//visibility:public"],
+    x_defs = {"launch": "$(rlocationpath :launch)"},
+    deps = [
+        "@com_github_bazelbuild_buildtools//build",
+        "@gazelle//config",
+        "@gazelle//label",
+        "@gazelle//language",
+        "@gazelle//repo",
+        "@gazelle//resolve",
+        "@gazelle//rule",
+        "@rules_go//go/runfiles",
+    ],
+)
+
+go_test(
+    name = "gazelle_test",
+    size = "small",
+    srcs = ["tree_test.go"],
+    embed = [":gazelle"],
+    deps = ["@gazelle//rule"],
+)
+
+python_launch(
+    name = "launch",
+    library = "@rules_ansible//python/rules_ansible/resolver",
+    python_version = "3.14",
+)
+
+# rules_go needs a C compiler for the Python extension, which Windows may not have.
+NOT_WINDOWS = select({
+    "@platforms//os:windows": ["@platforms//:incompatible"],
+    "//conditions:default": [],
+})
+
+[
+    go_test(
+        name = name,
+        size = "small",
+        srcs = ["outputs_test.go"],
+        args = ["$(rlocationpath %s)" % binary] + cases,
+        data = [binary] + glob(["testdata/%s/**" % case for case in cases]),
+        target_compatible_with = compatible,
+        deps = ["@rules_go//go/runfiles"],
+    )
+    for name, binary, cases, compatible in [
+        ("outputs_test", "//tests:gazelle_ansible", CASES, []),
+        (
+            "polyglot_outputs_test",
+            "//tests:gazelle_all",
+            ["polyglot"],
+            NOT_WINDOWS,
+        ),
+    ]
+]
+
+[
+    gazelle_generation_test(
+        name = case + "_test",
+        size = "small",
+        gazelle_binary = "//tests:gazelle_ansible",
+        test_data = glob(["testdata/%s/**" % case]),
+    )
+    for case in CASES
+]
+
+gazelle_generation_test(
+    name = "polyglot_test",
+    size = "small",
+    gazelle_binary = "//tests:gazelle_all",
+    target_compatible_with = NOT_WINDOWS,
+    test_data = glob(["testdata/polyglot/**"]),
+)

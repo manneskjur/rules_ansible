@@ -1,0 +1,4 @@
+- template: {src: "{{ page }}", dest: /srv/index.html}
+- copy: {src: "{{ downloaded }}", dest: /srv/a}
+- copy: {src: ../../files/logo.png, dest: /srv/logo.png}
+- include_tasks: written.yml

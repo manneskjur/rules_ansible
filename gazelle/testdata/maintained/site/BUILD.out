@@ -1,0 +1,112 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_config", "ansible_playbook", "ansible_tasks")
+
+# The name of a playbook is taken.
+genrule(
+    name = "deploy",
+    outs = ["deploy.txt"],
+    cmd = "touch $@",
+)
+
+ansible_playbook(
+    name = "everything",
+    srcs = [
+        "main.yml",
+        "motd.j2",
+    ],
+    data = ["//tools:cli"],
+    edges = {
+        "main.yml": [
+            # Where the name of the day comes from.
+            "motd.j2",
+            ":common.common/a.yml",
+            ":shared.steps/b.yml",
+            "//roles/web:frontend",
+            "@base_roles//roles/base",
+        ],
+    },
+    playbook = "main.yml",
+    roles_path = ["roles"],
+    supplies = {"//roles/web:tasks/main.yml::{{ page }}": ["motd.j2"]},
+    visibility = ["//visibility:private"],
+)
+
+genrule(
+    name = "make",
+    outs = ["made.yml"],
+    cmd = "echo > $@",
+)
+
+# No file, but another rule makes it.
+ansible_playbook(
+    name = "made_playbook",
+    srcs = ["made.yml"],
+)
+
+ansible_playbook(
+    name = "all",
+    srcs = [
+        "all.yml",
+        "common/a.yml",
+        "common/b.yml",
+    ],
+    edges = {
+        "all.yml": ["common/a.yml"],
+        "common/a.yml": ["common/b.yml"],
+    },
+)
+
+ansible_tasks(
+    name = "common",
+    srcs = glob(["common/*.yml"]),
+    anchors = {
+        "playbook_dir": "site",
+    },
+    edges = {
+        "common/a.yml": ["common/b.yml"],
+    },
+)
+
+# keep
+ansible_playbook(
+    name = "kept",
+    srcs = ["kept.yml"],
+)
+
+ansible_playbook(
+    name = "deploy_playbook",
+    srcs = ["deploy.yml"],
+    edges = {
+        "deploy.yml": ["@galaxy//:community.docker"],
+    },
+    visibility = [
+        "//site:__subpackages__",
+        "//tests:__pkg__",
+    ],
+)
+
+ansible_config(
+    name = "config",
+    src = "ansible.cfg",
+    visibility = [
+        "//site:__subpackages__",
+        "//tests:__pkg__",
+    ],
+)
+
+ansible_tasks(
+    name = "shared",
+    srcs = [
+        "steps/b.yml",
+        "steps/c.yml",
+    ],
+    anchors = {
+        "playbook_dir": "site",
+    },
+    edges = {
+        "steps/b.yml": ["steps/c.yml"],
+    },
+    visibility = [
+        "//site:__subpackages__",
+        "//tests:__pkg__",
+    ],
+)

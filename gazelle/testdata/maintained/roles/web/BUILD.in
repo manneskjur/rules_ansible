@@ -1,0 +1,17 @@
+load("//:roles.bzl", "my_role")
+
+my_role(
+    name = "frontend",
+    srcs = glob(["**/*.yml"]),
+    caller_supplied = ["tasks/main.yml::{{ page }}"],
+    edges = {
+        "tasks/main.yml": [":old"],
+        "tasks/written.yml": ["//by:hand"],  # keep
+    },
+    runtime_paths = ["tasks/main.yml::{{ downloaded }}"],
+    visibility = ["//site:__pkg__"],
+    deps = [
+        "//gone:library",
+        "//plugins:needed",  # keep
+    ],
+)

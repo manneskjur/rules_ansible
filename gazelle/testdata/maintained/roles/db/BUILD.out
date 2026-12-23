@@ -1,0 +1,13 @@
+load("//:roles.bzl", "my_role")
+
+my_role(
+    name = "db",
+    srcs = glob(
+        ["**"],
+        exclude = ["BUILD.bazel"],
+    ),
+    visibility = [
+        "//site:__subpackages__",
+        "//tests:__pkg__",
+    ],
+)

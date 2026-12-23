@@ -1,0 +1,26 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_playbook")
+
+# gazelle:python_extension disabled
+# gazelle:ansible_anchor repo_root
+# gazelle:default_visibility //ops:__subpackages__
+
+package(default_visibility = ["//ops:__subpackages__"])
+
+ansible_playbook(
+    name = "site",
+    srcs = ["site.yml"],
+    anchors = {
+        "repo_root": "",
+    },
+    data = ["filter_plugins/shout.py"],
+    edges = {
+        "site.yml": [
+            "//ops/roles/worker",
+            "//src/app:run.py",
+        ],
+    },
+    deps = [
+        "//src/app",
+        "@pip//requests",
+    ],
+)

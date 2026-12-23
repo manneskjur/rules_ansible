@@ -1,0 +1,14 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_role")
+
+ansible_role(
+    name = "web",
+    srcs = glob(["**"], exclude = ["BUILD.bazel"]),
+    dynamic = {"tasks/main.yml::{{ package }}": ["files/www/index.html"]},
+    edges = {
+        "tasks/main.yml": [
+            "tasks/gone.yml",
+            "//lib:manual",  # keep
+        ],
+    },
+    visibility = ["//deploy:__subpackages__"],
+)

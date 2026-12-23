@@ -1,0 +1,3 @@
+# gazelle:python_extension disabled
+# gazelle:ansible_anchor repo_root
+# gazelle:default_visibility //ops:__subpackages__

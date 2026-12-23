@@ -1,0 +1,19 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_collection")
+
+ansible_collection(
+    name = "tools",
+    srcs = glob(
+        ["**"],
+        exclude = [
+            "**/__pycache__/**",
+            "BUILD.bazel",
+        ],
+    ),
+    collection = "tools",
+    namespace = "acme",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@ansible_collections//:ansible.posix",
+        "@ansible_collections//:community.general",
+    ],
+)

@@ -1,0 +1,71 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_playbook", "ansible_tasks")
+
+# The name of a playbook is taken.
+genrule(
+    name = "deploy",
+    outs = ["deploy.txt"],
+    cmd = "touch $@",
+)
+
+ansible_playbook(
+    name = "gone",
+    srcs = ["gone.yml"],
+    edges = {"gone.yml": ["//roles/web"]},
+)
+
+ansible_playbook(
+    name = "everything",
+    srcs = [
+        "main.yml",
+        "motd.j2",
+    ],
+    data = ["//tools:cli"],
+    edges = {
+        "main.yml": [
+            # Where the name of the day comes from.
+            "motd.j2",
+            "//roles/removed",
+        ],
+    },
+    playbook = "main.yml",
+    supplies = {"//roles/web:tasks/main.yml::{{ page }}": ["motd.j2"]},
+    visibility = ["//visibility:private"],
+)
+
+genrule(
+    name = "make",
+    outs = ["made.yml"],
+    cmd = "echo > $@",
+)
+
+# No file, but another rule makes it.
+ansible_playbook(
+    name = "made_playbook",
+    srcs = ["made.yml"],
+)
+
+# It isn't a playbook.
+ansible_playbook(
+    name = "steps",
+    srcs = ["steps.yml"],
+)
+
+ansible_playbook(
+    name = "all",
+    srcs = [
+        "all.yml",
+        "common/a.yml",
+        "common/b.yml",
+    ],
+)
+
+ansible_tasks(
+    name = "common",
+    srcs = glob(["common/*.yml"]),
+)
+
+# keep
+ansible_playbook(
+    name = "kept",
+    srcs = ["kept.yml"],
+)

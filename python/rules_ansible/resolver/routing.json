@@ -1,4 +1,25 @@
 {
+ "directories": [
+  "action_plugins",
+  "become_plugins",
+  "cache_plugins",
+  "callback_plugins",
+  "cliconf_plugins",
+  "connection_plugins",
+  "doc_fragments",
+  "filter_plugins",
+  "httpapi_plugins",
+  "inventory_plugins",
+  "library",
+  "lookup_plugins",
+  "module_utils",
+  "netconf_plugins",
+  "shell_plugins",
+  "strategy_plugins",
+  "terminal_plugins",
+  "test_plugins",
+  "vars_plugins"
+ ],
  "modules": [
   "add_host",
   "apt",

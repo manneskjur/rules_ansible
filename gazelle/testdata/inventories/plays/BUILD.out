@@ -1,0 +1,19 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_inventory", "ansible_playbook")
+
+package(default_visibility = ["//other:__pkg__"])
+
+ansible_playbook(
+    name = "site",
+    srcs = ["site.yml"],
+)
+
+ansible_inventory(
+    name = "hosts",
+    srcs = ["hosts.yml"],
+)
+
+ansible_inventory(
+    name = "env_dev",
+    srcs = ["env/dev/inventory.yml"],
+    vars = glob(["env/dev/host_vars/**"]),
+)

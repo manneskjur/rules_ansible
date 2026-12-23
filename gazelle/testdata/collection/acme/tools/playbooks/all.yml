@@ -1,0 +1,1 @@
+- {hosts: all, roles: [acme.tools.hello, fetched.one.role]}

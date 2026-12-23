@@ -1,0 +1,40 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_config", "ansible_playbook", "ansible_tasks")
+
+# gazelle:ansible_anchor root
+
+ansible_playbook(
+    name = "site",
+    srcs = ["site.yml"],
+    edges = {
+        "site.yml": [
+            ":shared.tasks/a.yml",
+            "//more/web",
+        ],
+    },
+    roles_path = ["more"],
+    visibility = ["//visibility:public"],
+)
+
+ansible_config(
+    name = "config",
+    src = "ansible.cfg",
+    plugins = ["plugins/x.py"],
+    visibility = ["//visibility:public"],
+)
+
+ansible_tasks(
+    name = "shared",
+    srcs = [
+        "tasks/a.yml",
+        "templates/a.j2",
+        "templates/b.j2",
+    ],
+    anchors = {
+        "playbook_dir": "",
+    },
+    edges = {
+        "tasks/a.yml": ["templates/a.j2"],
+        "templates/a.j2": ["templates/b.j2"],
+    },
+    visibility = ["//visibility:public"],
+)

@@ -1,0 +1,14 @@
+- name: Make a directory
+  ansible.builtin.tempfile:
+    state: directory
+  register: web_directory
+- name: Render a template that includes another
+  ansible.builtin.template:
+    src: page.html.j2
+    dest: "{{ web_directory.path }}/index.html"
+    mode: "0644"
+- name: Copy a directory
+  ansible.builtin.copy:
+    src: static/
+    dest: "{{ web_directory.path }}/static/"
+    mode: "0644"

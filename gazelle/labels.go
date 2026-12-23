@@ -1,0 +1,240 @@
+package ansible
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/bazelbuild/bazel-gazelle/config"
+	"github.com/bazelbuild/bazel-gazelle/label"
+	"github.com/bazelbuild/bazel-gazelle/resolve"
+	"github.com/bazelbuild/bazel-gazelle/rule"
+	bzl "github.com/bazelbuild/buildtools/build"
+)
+
+// indexed is a rule of this extension that others can depend on.
+type indexed struct {
+	kind string
+	// prefix is the directory that the names of the targets of its files leave out.
+	prefix   string
+	playbook string
+}
+
+func key(pkg, name string) string { return pkg + ":" + name }
+
+// Imports names what a rule has: the directory of a role, the files of the
+// others, and the full names of collections and their roles.
+func (l *ansibleLang) Imports(c *config.Config, r *rule.Rule, f *rule.File) []resolve.ImportSpec {
+	found := []resolve.ImportSpec{}
+	add := func(name string) {
+		found = append(found, resolve.ImportSpec{Lang: languageName, Imp: name})
+	}
+	kind := kindOf(c, r.Kind())
+	one := &indexed{kind: kind, prefix: f.Pkg}
+	switch kind {
+	case roleKind:
+		one.prefix = join(f.Pkg, r.AttrString("directory"))
+		add(one.prefix + "/")
+		if collection := r.AttrString("collection"); collection != "" {
+			parts := strings.Split(one.prefix, "/")
+			for i := len(parts) - 2; i >= 0; i-- {
+				if parts[i] == "roles" {
+					add(collection + "." + strings.Join(parts[i+1:], "."))
+					break
+				}
+			}
+		}
+	case playbookKind, tasksKind, inventoryKind:
+		if kind == playbookKind {
+			one.playbook = playbookOf(f.Pkg, r)
+		}
+		listed := append(l.tree.expand(f.Pkg, r.Attr("srcs")), l.tree.expand(f.Pkg, r.Attr("vars"))...)
+		for _, file := range below(f.Pkg, listed) {
+			add(file)
+		}
+	case collectionKind:
+		add(r.AttrString("namespace") + "." + r.AttrString("collection"))
+	default:
+		return nil
+	}
+	l.units[key(f.Pkg, r.Name())] = one
+	l.noteTarget(f.Pkg, r, true)
+	l.noteDefaults(f.Pkg, f.Rules)
+	return found
+}
+
+// override is the label that a `# gazelle:resolve ansible` directive gives something.
+func override(c *config.Config, name string) (label.Label, bool) {
+	return resolve.FindRuleWithOverride(c, resolve.ImportSpec{Lang: languageName, Imp: name}, languageName)
+}
+
+// find looks something up in the import index.
+func (l *ansibleLang) find(c *config.Config, ix *resolve.RuleIndex, name string) (label.Label, bool) {
+	results := ix.FindRulesByImportWithConfig(c, resolve.ImportSpec{Lang: languageName, Imp: name}, languageName)
+	best := -1
+	for i, result := range results {
+		if best < 0 || l.before(result.Label, results[best].Label) {
+			best = i
+		}
+	}
+	if best < 0 {
+		return label.NoLabel, false
+	}
+	return results[best].Label, true
+}
+
+// before prefers a rule for shared content to one of the playbooks that also load it.
+func (l *ansibleLang) before(a, b label.Label) bool {
+	rank := func(one label.Label) int {
+		if unit := l.units[key(one.Pkg, one.Name)]; unit != nil && unit.kind == playbookKind {
+			return 1
+		}
+		return 0
+	}
+	if x, y := rank(a), rank(b); x != y {
+		return x < y
+	}
+	return a.String() < b.String()
+}
+
+func short(to, from label.Label) string {
+	if to.Repo == "" {
+		to.Repo = from.Repo
+	}
+	return to.Rel(from.Repo, from.Pkg).String()
+}
+
+// target is the label of one file of a rule.
+func (l *ansibleLang) target(rule label.Label, file string) label.Label {
+	unit := l.units[key(rule.Pkg, rule.Name)]
+	if unit == nil || unit.playbook == file {
+		return rule
+	}
+	rule.Name += "." + relative(unit.prefix, file)
+	return rule
+}
+
+// fileLabel is the label by which a unit reads a file.
+// A file that refers to others needs a target that checks it.
+func (l *ansibleLang) fileLabel(
+	c *config.Config, ix *resolve.RuleIndex, u *unit, from label.Label, file string, refers bool,
+) string {
+	if to, ok := override(c, file); ok {
+		return short(to, from)
+	}
+	if contains(u.files, file) {
+		return relative(from.Pkg, file)
+	}
+	pkg := l.tree.owner(file)
+	if to, ok := l.find(c, ix, file); ok {
+		l.see(u.settings, from, to)
+		return short(l.target(to, file), from)
+	}
+	for dir := parent(file); isBelow(dir+"/", pkg); dir = parent(dir) {
+		if to, ok := l.find(c, ix, dir+"/"); ok && to.Pkg == pkg {
+			l.see(u.settings, from, to)
+			return short(l.target(to, file), from)
+		}
+		if dir == "" {
+			break
+		}
+	}
+	if refers && pkg != from.Pkg {
+		name := relative(pkg, file)
+		l.report(u.settings, problem{"error", file, fmt.Sprintf(
+			"//%s reads this file, which refers to others, and no target checks those. Add `ansible_tasks(name = \"shared\", srcs = [%q])`"+
+				" to the BUILD file of //%s", from.Pkg, name, pkg)})
+		// That target also settles who can use the file.
+		quiet := *u.settings
+		quiet.validate = "none"
+		return l.plainLabel(&quiet, from, pkg, file)
+	}
+	return l.plainLabel(u.settings, from, pkg, file)
+}
+
+// plainLabel names a file that no rule of this extension has. If another package
+// doesn't export it but has a filegroup with it, that is the way to it. A target
+// that `from` can use goes before one that it can't.
+func (l *ansibleLang) plainLabel(s *settings, from label.Label, pkg, file string) string {
+	name := relative(pkg, file)
+	if pkg == from.Pkg {
+		return name
+	}
+	to := label.New("", pkg, name)
+	rules := []*rule.Rule{}
+	if build := l.tree.build(pkg); build != nil {
+		rules = build.Rules
+	}
+	rules = append(rules[:len(rules):len(rules)], l.others[pkg]...)
+	defaults := l.defaults[pkg]
+	if found := defaultVisibility(rules); found != nil {
+		defaults = found
+	}
+	best, bestScore := label.NoLabel, 0
+	consider := func(one label.Label, isVisible bool, size int) {
+		// Exported files first, then the smallest group.
+		score := size + 1
+		if !isVisible {
+			score += 1 << 30
+		}
+		if best == label.NoLabel || score < bestScore {
+			best, bestScore = one, score
+		}
+	}
+	isExported, isMentioned := false, false
+	for _, r := range rules {
+		rule := target{r, defaults}
+		isMentioned = isMentioned || defaults != nil && l.mentions(pkg, r, name)
+		switch r.Kind() {
+		case "exports_files":
+			values := r.Args()
+			if srcs := r.Attr("srcs"); srcs != nil {
+				values = []bzl.Expr{srcs}
+			}
+			if len(values) > 0 && contains(l1(l.tree.expand(pkg, values[0])), name) {
+				isExported = true
+				consider(to, target{r, nil}.isVisible(pkg, from.Pkg), 0)
+			}
+		case "filegroup":
+			if files := l1(l.tree.expand(pkg, r.Attr("srcs"))); contains(files, name) {
+				consider(label.New("", pkg, r.Name()), rule.isVisible(pkg, from.Pkg), len(files))
+			}
+		}
+	}
+	// A default visibility is also that of the files that a rule names.
+	if !isExported && isMentioned {
+		consider(to, allows(defaults, pkg, from.Pkg), 0)
+	}
+	if best == label.NoLabel {
+		if s.validate != "none" {
+			l.unexported[file] = unexported{pkg, s.validate == "error"}
+		}
+		return to.String()
+	}
+	if bestScore > 1<<30 {
+		l.hide(s, from, best)
+	}
+	return best.String()
+}
+
+// generated is the label of a file that another rule makes, if it is one of these.
+func (l *ansibleLang) generated(from label.Label, candidates []string) (string, bool) {
+	for _, file := range candidates {
+		pkg := l.tree.owner(file)
+		if build := l.tree.build(pkg); build != nil {
+			for _, r := range build.Rules {
+				if name := relative(pkg, file); r.AttrString("out") == name || contains(r.AttrStrings("outs"), name) {
+					return short(label.New("", pkg, name), from), true
+				}
+			}
+		}
+	}
+	return "", false
+}
+
+func (l *ansibleLang) collectionLabel(c *config.Config, ix *resolve.RuleIndex, from label.Label, name string) string {
+	if to, ok := l.find(c, ix, name); ok {
+		l.see(settingsOf(c), from, to)
+		return short(to, from)
+	}
+	return label.New(settingsOf(c).collectionsRepo, "", name).String()
+}

@@ -1,0 +1,5 @@
+# gazelle:map_kind ansible_role my_role //:roles.bzl
+# gazelle:ansible_collections_repo galaxy
+# gazelle:ansible_visibility //site:__subpackages__,//tests:__pkg__
+# gazelle:resolve ansible base @base_roles//roles/base
+# gazelle:resolve ansible files/logo.png //art:logo

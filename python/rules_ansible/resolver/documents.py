@@ -69,6 +69,8 @@ def load(text: str, path: str) -> Any:
         line = mark.line + 1 if mark else 1
         problem = getattr(error, "problem", None) or str(error)
         raise ContentError(f"{path}:{line}: {problem}") from error
+    except ValueError as error:  # Such as a date that doesn't exist.
+        raise ContentError(f"{path}:1: {error}") from error
 
 
 def split_arguments(text: str) -> tuple[str, dict[str, str]]:

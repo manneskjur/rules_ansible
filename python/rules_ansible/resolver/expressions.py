@@ -302,7 +302,10 @@ class _Open(list):
 
 
 def _added(left: Any, right: Any) -> Any:
-    """The sum of two values of which one is a list, so the other has to be one too."""
+    """The sum of two values of which one is a list, so the other has to be one too.
+
+    Text beside a list counts as one unknown member. Jinja fails there anyway.
+    """
     sides = [side if isinstance(side, list) else [UNKNOWN] for side in (left, right)]
     members = [*sides[0], *sides[1]]
     if not any(side is UNKNOWN or isinstance(side, _Open) for side in (left, right)):

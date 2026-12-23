@@ -1,0 +1,11 @@
+load("@rules_python//python:defs.bzl", "py_library")
+
+py_library(
+    name = "one",
+    srcs = ["twice.py"],
+)
+
+py_library(
+    name = "two",
+    srcs = ["twice.py"],
+)

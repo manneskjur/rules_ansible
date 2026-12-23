@@ -1,0 +1,3 @@
+- copy:
+    src: "{{ root }}/tasks/a.yml"
+    dest: /a

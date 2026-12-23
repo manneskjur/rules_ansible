@@ -1,0 +1,4 @@
+- ansible.builtin.import_tasks: install.yml
+- ansible.builtin.include_role: {name: common, tasks_from: extra}
+- ansible.builtin.copy: {src: "{{ package }}", dest: /tmp}
+- ansible.builtin.copy: {src: "{{ repo_root }}/lib/stamp.txt", dest: /tmp}

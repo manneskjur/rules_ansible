@@ -1,0 +1,8 @@
+- name: Start a program that imports a library
+  ansible.builtin.command:
+    argv: ["{{ ansible_playbook_python }}", "{{ repo_root }}/lib/report.py", bazel]
+  register: report
+  changed_when: false
+- name: Check it
+  ansible.builtin.assert:
+    that: report.stdout == "hello bazel"

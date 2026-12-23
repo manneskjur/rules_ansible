@@ -1,0 +1,20 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_role")
+
+# The default visibility comes from the package above.
+
+package(default_visibility = ["//ops:__subpackages__"])
+
+ansible_role(
+    name = "worker",
+    srcs = glob(
+        ["**"],
+        exclude = [
+            "**/__pycache__/**",
+            "BUILD.bazel",
+        ],
+    ),
+    edges = {
+        "tasks/main.yml": ["files/job.py"],
+    },
+    deps = ["//src/app"],
+)

@@ -6,12 +6,34 @@ form a cycle there. Between targets the graph is Bazel's.
 
 load("//ansible:providers.bzl", "AnsibleCollectionInfo", "AnsibleEntryInfo", "AnsibleInfo")
 load(":controller.bzl", "controller_python", "refuse_libraries")
-load(":libraries.bzl", "PYTHON_LIBRARY", "python_files", "python_library")
+load(":libraries.bzl", "PYTHON_LIBRARY", "python_files", "python_library", "python_programs")
 load(":resolver.bzl", "RESOLVER", "index_collection", "join", "run_resolver", "staged_path")
 
 # What a role loads whichever of its task files runs.
 _CONTEXT_FILES = ["defaults/main", "vars/main", "handlers/main", "meta/main", "meta/argument_specs"]
-_CONTEXT_DIRECTORIES = ["library/", "module_utils/", "lookup_plugins/", "filter_plugins/", "test_plugins/", "action_plugins/"]
+
+# `agreement_test` compares it with ansible-core's.
+PLUGIN_DIRECTORIES = [
+    "action_plugins",
+    "become_plugins",
+    "cache_plugins",
+    "callback_plugins",
+    "cliconf_plugins",
+    "connection_plugins",
+    "doc_fragments",
+    "filter_plugins",
+    "httpapi_plugins",
+    "inventory_plugins",
+    "library",
+    "lookup_plugins",
+    "module_utils",
+    "netconf_plugins",
+    "shell_plugins",
+    "strategy_plugins",
+    "terminal_plugins",
+    "test_plugins",
+    "vars_plugins",
+]
 _EXTENSIONS = [".yml", ".yaml", ".json", ""]
 
 _SupplyInfo = provider(
@@ -454,7 +476,7 @@ _content = rule(
         "context": attr.bool(),
         # Those of `reads` that no reference has to name.
         "data": attr.label_list(allow_files = True),
-        "deps": attr.label_list(cfg = controller_python, providers = PYTHON_LIBRARY),
+        "deps": attr.label_list(aspects = [python_programs], cfg = controller_python, providers = PYTHON_LIBRARY),
         "entries": attr.label_list(allow_files = True),
         "executables": attr.label_list(allow_files = True),
         "is_file": attr.bool(),
@@ -703,7 +725,7 @@ def ansible_role(
         for source, path in relative.items()
         if path in context_names or
            path.startswith(("defaults/main/", "vars/main/")) or
-           any([path.startswith(start) for start in _CONTEXT_DIRECTORIES])
+           path.partition("/")[0] in PLUGIN_DIRECTORIES and "/" in path
     ]
     main = [source for source, path in relative.items() if path in ["tasks/main" + e for e in _EXTENSIONS]]
     ansible_content(
@@ -789,6 +811,24 @@ def ansible_playbook(
         **kwargs,
     )
 
+def task_kind(file):
+    """What a file beside task files holds, by its directory.
+
+    `agreement_test` compares it with check.py.
+
+    Args:
+      file: its path in the package.
+
+    Returns:
+      `tasks`, `vars`, `template`, or None for a plain file.
+    """
+    directory = file.partition("/")[0]
+    if directory == "templates":
+        return "template" if file.endswith(".j2") else None
+    if directory == "files" or not file.endswith((".yml", ".yaml")):
+        return None
+    return "vars" if directory == "vars" else "tasks"
+
 def ansible_tasks(
         name,
         srcs,
@@ -809,7 +849,7 @@ def ansible_tasks(
 
     Args:
       name: the target's name.
-      srcs: the task files, and other files beside them that they read.
+      srcs: the task files, and other files beside them that they read. YAML files are task files, except in `vars`, `templates` and `files`.
       edges: file -> labels of what it includes, templates, copies, looks up or runs.
       dynamic: reference -> labels of the files it may name when it runs.
       runtime_paths: references that only ever name files that aren't sources.
@@ -831,7 +871,7 @@ def ansible_tasks(
         dynamic = dynamic,
         edges = edges,
         entries = {name: srcs},
-        kinds = {file: "tasks" for file in srcs if file.endswith((".yml", ".yaml"))},
+        kinds = {file: task_kind(file) for file in srcs if task_kind(file)},
         roles_path = roles_path,
         runtime_paths = runtime_paths,
         supplies = supplies,
@@ -953,7 +993,7 @@ ansible_config = rule(
     doc = "An `ansible.cfg` with the plugins it loads and the Python libraries they import.",
     attrs = {
         "data": attr.label_list(doc = "Ansible targets every run needs, such as a collection with a callback.", providers = [AnsibleInfo]),
-        "deps": attr.label_list(cfg = controller_python, doc = "Python libraries the plugins import, built for the controller's Python.", providers = PYTHON_LIBRARY),
+        "deps": attr.label_list(aspects = [python_programs], cfg = controller_python, doc = "Python libraries the plugins import, built for the controller's Python.", providers = PYTHON_LIBRARY),
         "plugins": attr.label_list(allow_files = True, doc = "The files of the plugin directories."),
         "src": attr.label(allow_single_file = True, doc = "The `ansible.cfg`.", mandatory = True),
     },

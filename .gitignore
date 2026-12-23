@@ -2,3 +2,4 @@
 /e2e/*/bazel-*
 .bazelrc.user
 __pycache__/
+/gazelle/bazel-*

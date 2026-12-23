@@ -1,0 +1,17 @@
+load("@rules_py//py:defs.bzl", "py_library")
+
+# A task runs it by its path.
+exports_files(["report.py"])
+
+py_library(
+    name = "greeting",
+    srcs = ["greeting.py"],
+    visibility = ["//:__subpackages__"],
+)
+
+py_library(
+    name = "report",
+    srcs = ["report.py"],
+    visibility = ["//:__subpackages__"],
+    deps = [":greeting"],
+)

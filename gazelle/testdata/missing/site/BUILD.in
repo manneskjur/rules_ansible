@@ -1,0 +1,17 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_playbook")
+
+ansible_playbook(
+    name = "steps",
+    srcs = [
+        "motd.j2",
+        "steps.yml",
+    ],
+)
+
+ansible_playbook(
+    name = "gone",
+    srcs = [
+        "gone.yml",
+        "motd.j2",
+    ],
+)

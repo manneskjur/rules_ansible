@@ -55,6 +55,12 @@ class CheckTest(unittest.TestCase):
             ["roles/a/tasks/b.yml:1: reads roles/a/files/d/two, which is not in its `edges`"],
         )
 
+    def test_a_playbook_in_a_role_is_not_read_as_tasks(self):
+        """`ansible-galaxy init` makes one, which runs the role itself."""
+        name = "roles/a/tests/test.yml"
+        files = {name: "- hosts: localhost\n  roles: [a]"}
+        self.assertEqual(self.check(files, entry=name), [])
+
     def test_a_missing_file_and_a_stale_edge(self):
         files = {"roles/a/tasks/main.yml": "\n- include_tasks: gone.yml", "roles/a/files/x": ""}
         problems = self.check(files, {"roles/a/tasks/main.yml": own("roles/a/files/x")})

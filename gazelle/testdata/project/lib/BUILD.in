@@ -1,0 +1,33 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_tasks")
+load("@rules_python//python:defs.bzl", "py_library")
+
+py_library(
+    name = "helpers",
+    srcs = ["helpers.py"],
+    visibility = ["//visibility:public"],
+)
+
+ansible_tasks(
+    name = "templates",
+    srcs = ["banner.j2"],
+    visibility = ["//visibility:public"],
+)
+
+genrule(
+    name = "stamp",
+    outs = ["stamp.txt"],
+    cmd = "date > $@",
+    visibility = ["//visibility:public"],
+)
+
+# The deployment can't use this, but it can use the group.
+exports_files(
+    ["secret.txt"],
+    visibility = ["//elsewhere:__pkg__"],
+)
+
+filegroup(
+    name = "secrets",
+    srcs = ["secret.txt"],
+    visibility = ["//deploy:__subpackages__"],
+)

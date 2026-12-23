@@ -1,0 +1,79 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_config", "ansible_inventory", "ansible_playbook", "ansible_tasks", "ansible_test")
+
+# The Ansible extension describes the plugins, modules and programs here.
+# gazelle:python_extension disabled
+
+ansible_test(
+    name = "site_test",
+    args = [
+        "-i",
+        "inventories/dev",
+        "site.yml",
+    ],
+    config = ":config",
+    deps = [
+        ":inventories_dev",
+        ":site",
+    ],
+)
+
+ansible_playbook(
+    name = "other",
+    srcs = ["other.yml"],
+    edges = {
+        "other.yml": [
+            "//deploy/roles/common:common.context",
+            "//deploy/roles/common:common.tasks/check.yml",
+        ],
+    },
+    visibility = ["//visibility:public"],
+)
+
+ansible_playbook(
+    name = "site",
+    srcs = ["site.yml"],
+    edges = {
+        "site.yml": [
+            ":other",
+            ":shared.tasks/collection.yml",
+            ":shared.tasks/report.yml",
+            ":shared.vars/site.yml",
+            "//deploy/roles/web",
+        ],
+    },
+    visibility = ["//visibility:public"],
+)
+
+ansible_config(
+    name = "config",
+    src = "ansible.cfg",
+    plugins = ["plugins/filter/polite.py"],
+    visibility = ["//visibility:public"],
+    deps = ["//lib:greeting"],
+)
+
+ansible_tasks(
+    name = "shared",
+    srcs = [
+        "tasks/collection.yml",
+        "tasks/report.yml",
+        "vars/site.yml",
+    ],
+    anchors = {
+        "playbook_dir": "deploy",
+        "repo_root": "",
+    },
+    edges = {
+        "tasks/collection.yml": ["//deploy/collections/ansible_collections/acme/tools"],
+        "tasks/report.yml": ["//lib:report.py"],
+    },
+    visibility = ["//visibility:public"],
+    deps = ["//lib:report"],
+)
+
+ansible_inventory(
+    name = "inventories_dev",
+    srcs = ["inventories/dev/hosts.yml"],
+    vars = glob(["inventories/dev/group_vars/**"]),
+    visibility = ["//visibility:public"],
+)

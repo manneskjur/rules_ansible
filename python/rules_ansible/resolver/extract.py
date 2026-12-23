@@ -8,7 +8,10 @@ from pathlib import Path
 from typing import Any
 
 from rules_ansible.resolver.documents import ContentError, load
-from rules_ansible.resolver.references import CONTENTS, Extractor, Reference
+from rules_ansible.resolver.references import CONTENTS, Extractor, Reference, _short
+
+#: The keys that only a play has.
+_PLAY = ("hosts", "import_playbook")
 
 
 @dataclass(frozen=True)
@@ -24,7 +27,7 @@ class File:
     """One file's references for each kind of content."""
 
     extracts: dict[str, Extract]
-    #: What its content looks like: `tasks`, `vars` or nothing in particular.
+    #: What its content looks like: `playbook`, `tasks`, `vars` or nothing in particular.
     looks_like: str | None = None
     #: The `collections` of a role's `meta/main.yml`.
     collections: tuple[str, ...] = ()
@@ -62,26 +65,34 @@ def extract(path: str, data: bytes, anchors: list[str]) -> File:
     except UnicodeDecodeError as error:
         failed = Extract(error=f"1: {error}")
         return File({content: failed for content in CONTENTS})
-    extracts = {}
-    for content in CONTENTS:
-        try:
-            references = tuple(Extractor(path, anchors).extract(content, text))
-            extracts[content] = Extract(references)
-        except ContentError as error:
-            extracts[content] = Extract(error=str(error).removeprefix(f"{path}:"))
-        except RecursionError:
-            extracts[content] = Extract(error="1: nested too deeply")
+    extracts = {content: extract_as(content, path, text, anchors) for content in CONTENTS}
+    return File(extracts, *describe(path, text))
+
+
+def extract_as(content: str, path: str, text: str, anchors: list[str]) -> Extract:
+    """Read a file as one kind of content."""
+    try:
+        return Extract(tuple(Extractor(path, anchors).extract(content, text)))
+    except ContentError as error:
+        return Extract(error=str(error).removeprefix(f"{path}:"))
+    except RecursionError:
+        return Extract(error="1: nested too deeply")
+
+
+def describe(path: str, text: str) -> tuple[str | None, tuple[str, ...]]:
+    """What a file's content looks like, and its `collections`."""
     try:
         document = load(text, path)
     except ContentError:
-        return File(extracts)
+        return None, ()
     if isinstance(document, list) and document and all(isinstance(t, dict) for t in document):
-        return File(extracts, "tasks")
+        is_playbook = any(_short(key) in _PLAY for item in document for key in item)
+        return "playbook" if is_playbook else "tasks", ()
     if isinstance(document, dict):
         listed = document.get("collections") or ()
         names = listed if isinstance(listed, list) else [listed] if listed else []
-        return File(extracts, "vars", tuple(str(name) for name in names))
-    return File(extracts)
+        return "vars", tuple(str(name) for name in names)
+    return None, ()
 
 
 class Files(dict[str, File]):

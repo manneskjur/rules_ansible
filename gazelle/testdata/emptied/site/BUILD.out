@@ -1,0 +1,19 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_playbook", "ansible_tasks")
+
+ansible_playbook(
+    name = "site",
+    srcs = ["site.yml"],
+    edges = {
+        "site.yml": [":shared.steps/first.yml"],
+    },
+    visibility = ["//visibility:public"],
+)
+
+ansible_tasks(
+    name = "shared",
+    srcs = ["steps/first.yml"],
+    anchors = {
+        "playbook_dir": "site",
+    },
+    visibility = ["//visibility:public"],
+)

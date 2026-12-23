@@ -1,0 +1,9 @@
+- name: Web servers
+  hosts: web
+  vars_files: [vars/site.yml]
+  roles: [web, common]
+  tasks:
+    - ansible.builtin.include_tasks: tasks/{{ item }}.yml
+      loop: [first, second]
+    - community.general.ini_file:
+        path: /etc/x.ini
