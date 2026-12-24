@@ -1,0 +1,19 @@
+package(default_visibility = ["//visibility:public"])
+
+FILES = ["named.txt"]
+
+OTHERS = []
+
+exports_files(
+    [file for file in FILES],
+    visibility = ["//elsewhere:__pkg__"],
+)
+
+exports_files([file for file in OTHERS])
+
+genrule(
+    name = "uses",
+    srcs = ["named.txt"],
+    outs = ["used.txt"],
+    cmd = "cp $< $@",
+)

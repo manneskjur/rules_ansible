@@ -5,3 +5,10 @@
 - ansible.builtin.copy: {src: "{{ playbook_dir }}/globbed/any.txt", dest: /srv}
 - ansible.builtin.copy: {src: "{{ playbook_dir }}/open/skipped.txt", dest: /srv}
 - ansible.builtin.copy: {src: "{{ playbook_dir }}/twice/named.txt", dest: /srv}
+- ansible.builtin.copy: {src: "{{ playbook_dir }}/excl/skip.txt", dest: /srv}
+- ansible.builtin.copy: {src: "{{ playbook_dir }}/wide/a.txt", dest: /srv}
+- ansible.builtin.copy: {src: "{{ playbook_dir }}/positional/any.txt", dest: /srv}
+- ansible.builtin.copy: {src: "{{ playbook_dir }}/excluded/left.txt", dest: /srv}
+- ansible.builtin.copy: {src: "{{ playbook_dir }}/reversed/named.txt", dest: /srv}
+- ansible.builtin.copy: {src: "{{ playbook_dir }}/unsure/any.txt", dest: /srv}
+- ansible.builtin.copy: {src: "{{ playbook_dir }}/kept/any.txt", dest: /srv}

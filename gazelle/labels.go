@@ -269,39 +269,58 @@ func (l *ansibleLang) plainLabel(s *settings, from label.Label, pkg, file string
 			best, bestScore = one, score
 		}
 	}
-	isExported, isMentioned := false, false
-	// unread is an `exports_files` that may also have the file, preferably one that
-	// hides it.
-	var unread *target
+	isExported, mentioned := false, no
+	// unread says that an `exports_files` may also have the file, and unreadAllows
+	// whether all of those let `from` use it.
+	unread, unreadAllows := false, yes
+	// groups are the filegroups that may have it.
+	groups := []func(){}
 	for _, r := range rules {
-		rule := target{r, defaults}
-		isMentioned = isMentioned || defaults != nil && r.Kind() != "exports_files" && l.mentions(pkg, r, name)
+		if defaults != nil {
+			mentioned = max(mentioned, l.mentions(pkg, r, name))
+		}
 		switch r.Kind() {
 		case "exports_files":
 			values := r.Args()
 			if srcs := r.Attr("srcs"); srcs != nil {
 				values = []bzl.Expr{srcs}
 			}
-			if len(values) > 0 && contains(l1(l.tree.expand(pkg, values[0])), name) {
+			if len(values) == 0 {
+				continue
+			}
+			allowed := target{r, nil}.grants(pkg, from.Pkg)
+			switch l.tree.names(pkg, values[0], name) {
+			case yes:
 				isExported = true
-				consider(to, target{r, nil}.isVisible(pkg, from.Pkg), 0)
-			} else if len(values) > 0 && !isRead(values[0]) {
-				if one := (target{r, nil}); unread == nil || !one.isVisible(pkg, from.Pkg) {
-					unread = &one
-				}
+				consider(to, allowed != no, 0)
+			case maybe:
+				unread, unreadAllows = true, min(unreadAllows, allowed)
 			}
 		case "filegroup":
-			if files := l1(l.tree.expand(pkg, r.Attr("srcs"))); contains(files, name) {
-				consider(label.New("", pkg, r.Name()), rule.isVisible(pkg, from.Pkg), len(files))
+			srcs := r.Attr("srcs")
+			files := l1(l.tree.expand(pkg, srcs))
+			if !contains(files, name) {
+				continue
+			}
+			group := func() {
+				consider(label.New("", pkg, r.Name()), target{r, defaults}.isVisible(pkg, from.Pkg), len(files))
+			}
+			if l.tree.names(pkg, srcs, name) == yes {
+				group()
+			} else {
+				groups = append(groups, group)
 			}
 		}
 	}
-	if unread != nil && !isExported {
+	if unread && !isExported {
+		// The visibility of the export goes before the default one, but only if it has the file.
+		if min(unreadAllows, mentioned, grants(defaults, pkg, from.Pkg)) == yes {
+			return to.String()
+		}
 		if best != label.NoLabel && bestScore < 1<<30 {
 			return best.String()
 		}
-		// Its visibility goes before the default one, but only if it has the file.
-		if s.validate != "none" && !(unread.isVisible(pkg, from.Pkg) && isMentioned && allows(defaults, pkg, from.Pkg)) {
+		if s.validate != "none" {
 			if l.unread[file] == nil {
 				l.unread[file] = map[string]bool{}
 			}
@@ -309,8 +328,11 @@ func (l *ansibleLang) plainLabel(s *settings, from label.Label, pkg, file string
 		}
 		return to.String()
 	}
+	for _, group := range groups {
+		group()
+	}
 	// A default visibility is also that of the files that a rule names.
-	if !isExported && isMentioned {
+	if !isExported && mentioned != no {
 		consider(to, allows(defaults, pkg, from.Pkg), 0)
 	}
 	if best == label.NoLabel {

@@ -1,1 +1,3 @@
+PATTERNS = ["*.txt"]
+
 exports_files(glob(PATTERNS))

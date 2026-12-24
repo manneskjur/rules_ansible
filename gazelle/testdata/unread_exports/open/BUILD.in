@@ -1,5 +1,10 @@
 package(default_visibility = ["//visibility:public"])
 
+FILES = [
+    "named.txt",
+    "skipped.txt",
+]
+
 exports_files(srcs = [file for file in FILES if file != "skipped.txt"])
 
 genrule(

@@ -1,0 +1,10 @@
+exports_files(
+    ["any.txt"],
+    ["//elsewhere:__pkg__"],
+)
+
+filegroup(
+    name = "group",
+    srcs = ["any.txt"],
+    visibility = ["//visibility:public"],
+)

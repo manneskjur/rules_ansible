@@ -206,36 +206,103 @@ func (t *tree) expand(pkg string, value bzl.Expr) []string {
 	return nil
 }
 
-// isRead says whether expand sees all of a list.
-func isRead(value bzl.Expr) bool {
-	switch value := value.(type) {
-	case *bzl.BinaryExpr:
-		return isRead(value.X) && isRead(value.Y)
-	case *bzl.ListExpr:
-		for _, item := range value.List {
-			if _, ok := item.(*bzl.StringExpr); !ok {
-				return false
-			}
+// answer is what a BUILD file says about something, as far as Gazelle can read it.
+type answer int
+
+const (
+	no answer = iota
+	maybe
+	yes
+)
+
+// names says whether a value names a file of its package. It is `maybe` for all that
+// it doesn't know to be read in full.
+func (t *tree) names(pkg string, value bzl.Expr, name string) answer {
+	any := func(values ...bzl.Expr) answer {
+		found := no
+		for _, one := range values {
+			found = max(found, t.names(pkg, one, name))
 		}
-		return true
-	case *bzl.CallExpr:
-		if _, ok := rule.ParseGlobExpr(value); !ok {
-			return false
-		}
-		for _, arg := range value.List {
-			if assign, ok := arg.(*bzl.AssignExpr); ok {
-				if name, ok := assign.LHS.(*bzl.Ident); ok && name.Name != "include" {
-					continue
-				}
-				arg = assign.RHS
-			}
-			if list, ok := arg.(*bzl.ListExpr); !ok || !isRead(list) {
-				return false
-			}
-		}
-		return true
+		return found
 	}
-	return false
+	switch value := value.(type) {
+	case *bzl.StringExpr:
+		if strings.TrimPrefix(value.Value, ":") == name {
+			return yes
+		}
+		return no
+	case *bzl.LiteralExpr:
+		return no
+	case *bzl.Ident:
+		if value.Name == "True" || value.Name == "False" || value.Name == "None" {
+			return no
+		}
+	case *bzl.ParenExpr:
+		return any(value.X)
+	case *bzl.ListExpr:
+		return any(value.List...)
+	case *bzl.TupleExpr:
+		return any(value.List...)
+	case *bzl.DictExpr:
+		found := no
+		for _, entry := range value.List {
+			found = max(found, any(entry.Key, entry.Value))
+		}
+		return found
+	case *bzl.BinaryExpr:
+		_, isText := value.X.(*bzl.StringExpr)
+		if value.Op == "+" && !isText {
+			return any(value.X, value.Y)
+		}
+	case *bzl.CallExpr:
+		if function, ok := value.X.(*bzl.Ident); ok && function.Name == "glob" {
+			return globNames(value, name)
+		}
+	}
+	return maybe
+}
+
+// globNames says whether a glob matches a file that is there.
+func globNames(call *bzl.CallExpr, name string) answer {
+	included, excluded := no, no
+	for i, arg := range call.List {
+		argument := ""
+		if i < 2 {
+			argument = []string{"include", "exclude"}[i]
+		}
+		if assign, ok := arg.(*bzl.AssignExpr); ok {
+			argument, arg = "", assign.RHS
+			if left, ok := assign.LHS.(*bzl.Ident); ok {
+				argument = left.Name
+			}
+		} else if _, ok := arg.(*bzl.UnaryExpr); ok {
+			return maybe // `*args` or `**kwargs`
+		}
+		switch argument {
+		case "include":
+			included = matches(arg, name)
+		case "exclude":
+			excluded = matches(arg, name)
+		}
+	}
+	return min(included, yes-excluded)
+}
+
+// matches says whether any of a list of patterns matches a name.
+func matches(value bzl.Expr, name string) answer {
+	list, ok := value.(*bzl.ListExpr)
+	if !ok {
+		return maybe
+	}
+	found := no
+	for _, one := range list.List {
+		if pattern, ok := one.(*bzl.StringExpr); !ok {
+			found = max(found, maybe)
+		} else if globs([]string{pattern.Value}).MatchString(name) {
+			return yes
+		}
+	}
+	return found
 }
 
 // globs is the expression for any of some patterns of a Bazel glob.
