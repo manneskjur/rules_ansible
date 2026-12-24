@@ -103,6 +103,24 @@ with Workspace("graph") as workspace:
         "names {{ role_path }}/files/gone.sh, which neither",
         "declare 'tasks/main.yml::{{ role_path }}/files/gone.sh' in `runtime_paths`",
     )
+    # The playbook doesn't reach this file, and nothing says what it reads.
+    refuses(
+        "BUILD.bazel",
+        """        "templates/motd.j2",
+    ],
+    # Every file of the playbook gets it, the one in `supplies` too.
+    data = ["ansible.cfg"],
+    edges = {
+""",
+        """        "templates/motd.j2",
+        "tools/report.py",
+    ],
+    data = ["ansible.cfg"],
+    edges = {
+        "tools/report.py": ["templates/motd.j2"],
+""",
+        "tools/report.py: nothing refers to 'templates/motd.j2'; remove it from `edges`",
+    )
     # A label for a file whose own references no target checks.
     refuses(
         "BUILD.bazel",

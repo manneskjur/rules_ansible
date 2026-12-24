@@ -231,18 +231,20 @@ class Checker:
         return key.removeprefix(f"{self.unit.package}/") if self.unit.package else key
 
     def check(self) -> list[str]:
+        read = self._read_all()
+        self._dynamic()
+        self._stale(read)
+        return self.problems
+
+    def _read_all(self) -> set[str]:
+        """Check every covered file that Ansible can load. Return their paths."""
         kinds = self._placed()
         entry = self.unit.entry
-        if (
-            entry
-            and entry not in kinds
-            and (kind := guess_content(entry, self.unit.role, self.files[entry]))
-        ):
-            kinds[entry] = kind
-        self._follow(kinds)
-        self._dynamic()
-        self._stale()
-        return self.problems
+        if entry and entry not in kinds:
+            kinds |= self._guessed({entry})
+        read = self._follow(kinds)
+        # What nothing includes has a target, too.
+        return read | self._follow(self._guessed(self.unit.covered - read))
 
     def _placed(self) -> dict[str, str]:
         """What the covered files hold whose place says so."""
@@ -250,6 +252,15 @@ class Checker:
             path: kind
             for path in self.unit.covered
             if (kind := content_of(path, self.unit.role, self.unit.kinds))
+        }
+
+    def _guessed(self, paths: set[str]) -> dict[str, str]:
+        """What files hold whose place doesn't say so, judged by their content."""
+        return {
+            path: kind
+            for path in sorted(paths)
+            if (file := self.files.get(path))
+            and (kind := guess_content(path, self.unit.role, file))
         }
 
     def _follow(self, kinds: dict[str, str]) -> set[str]:
@@ -708,8 +719,16 @@ class Checker:
                 f"uses the collection {reference.text}, which is not in its `edges`",
             )
 
-    def _stale(self) -> None:
+    def _stale(self, read: set[str]) -> None:
+        """Report what nothing needs.
+
+        A target that only copies a file, say, can't tell what another one that
+        includes it needs. The target of the whole rule can.
+        """
+        is_whole = self.unit.covered >= set(self.unit.files)
         for path, edges in self.unit.edges.items():
+            if not is_whole and path not in read:
+                continue
             for edge in edges:
                 if edge in self.used[path]:
                     continue
@@ -719,6 +738,8 @@ class Checker:
                 self.problem(path, f"{reason} {edge.label!r}; remove it from `edges`")
         for name in ("dynamic", "runtime_paths", "caller_supplied"):
             for key in sorted(set(getattr(self.unit, name)) - self.declared):
+                if not is_whole and key.partition("::")[0] not in read:
+                    continue
                 self.problem(
                     key.partition("::")[0],
                     f"nothing needs {self._spelled(key)!r}; remove it from `{name}`",

@@ -27,7 +27,6 @@ from rules_ansible.resolver.check import (
     Unit,
     _key,
     _shown,
-    guess_content,
     section_files,
 )
 from rules_ansible.resolver.expressions import WILD
@@ -199,15 +198,7 @@ class Generator(Checker):
         self._level = "error"
 
     def generate(self) -> dict[str, Any]:
-        read = self._follow(self._placed())
-        # Each file has a target, which is checked by itself if nothing includes it.
-        guessed = {
-            path: kind
-            for path in sorted(self.unit.covered - read)
-            if (file := self.files.get(path))
-            and (kind := guess_content(path, self.unit.role, file))
-        }
-        self._follow(guessed)
+        self._read_all()
         return {
             "needs": {
                 path: [needs[key] for key in sorted(needs)]

@@ -738,8 +738,10 @@ def ansible_playbook(
     """A playbook and everything its plays can reach.
 
     `<name>` is the playbook. `<name>.<file>` is one of the other `srcs`, such as
-    a task file beside the playbook. `edges`, `dynamic` and `runtime_paths` work
-    as they do for `ansible_role`.
+    a task file beside the playbook. With several `srcs` there is `<name>.all`,
+    which has them all, so that building it checks those that the playbook
+    doesn't reach. `edges`, `dynamic` and `runtime_paths` work as they do for
+    `ansible_role`.
 
     Args:
       name: the target's name.
@@ -769,7 +771,8 @@ def ansible_playbook(
         deps = deps,
         dynamic = dynamic,
         edges = edges,
-        entries = {name: [playbook] + vars},
+        # With one, it would repeat what the playbook's own target checks.
+        entries = {name: [playbook] + vars} | ({name + ".all": srcs + vars} if len(srcs) > 1 else {}),
         executables = executables,
         kinds = {playbook: "playbook"} | {file: "vars" for file in vars},
         roles_path = roles_path,

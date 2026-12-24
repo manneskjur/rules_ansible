@@ -58,6 +58,35 @@ class CheckTest(unittest.TestCase):
         files = {name: "- hosts: localhost\n  roles: [a]"}
         self.assertEqual(self.check(files, entry=name), [])
 
+    def test_what_nothing_includes_is_checked_by_its_content(self):
+        """Gazelle writes edges for such a file, since it has a target of its own."""
+        name = "roles/a/tests/test.yml"
+        files = {name: "- include_role: {name: b}", "roles/a/tasks/main.yml": "- ping:"}
+        edges = {name: [Edge("//roles/b", frozenset({"roles/b/tasks/main.yml"}), "roles/b", True)]}
+        for entry in (None, name):
+            with self.subTest(entry=entry):
+                self.assertEqual(self.check(files, edges, entry=entry), [])
+                (problem,) = self.check(files, entry=entry)
+                self.assertIn("runs the role b, which is not in its `edges`", problem)
+
+    def test_only_the_whole_rule_can_tell_that_a_file_needs_less(self):
+        main, steps, x = "roles/a/tasks/main.yml", "roles/a/files/steps.yml", "roles/a/files/x"
+        files = {
+            main: "- debug: {msg: \"{{ lookup('file', role_path + '/files/steps.yml') }}\"}",
+            steps: "- include_tasks: '{{ what }}'",
+            x: "",
+            "roles/a/tasks/other.yml": "",
+        }
+        edges = {main: own(steps), steps: own(x)}
+        dynamic = {f"{steps}::{{{{ what }}}}": own(x)}
+        some = {main, steps, x}
+        self.assertEqual(self.check(files, edges, dynamic=dynamic, covered=some), [])
+        self.assertEqual(len(self.check(files, edges, dynamic=dynamic)), 2)
+        # It can for a file that it follows.
+        edges[main] = own(steps, x)
+        (problem,) = self.check(files, edges, covered=some)
+        self.assertIn(f"nothing refers to {x!r}", problem)
+
     def test_a_missing_file_and_a_stale_edge(self):
         files = {"roles/a/tasks/main.yml": "\n- include_tasks: gone.yml", "roles/a/files/x": ""}
         problems = self.check(files, {"roles/a/tasks/main.yml": own("roles/a/files/x")})

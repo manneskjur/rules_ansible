@@ -1,0 +1,3 @@
+- name: Run a role that needs this one
+  ansible.builtin.include_role:
+    name: web
