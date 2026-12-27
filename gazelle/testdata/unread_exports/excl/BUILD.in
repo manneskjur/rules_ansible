@@ -1,0 +1,12 @@
+SKIP = ["skip.txt"]
+
+exports_files(glob(
+    ["*.txt"],
+    exclude = SKIP,
+))
+
+filegroup(
+    name = "skipped",
+    srcs = ["skip.txt"],
+    visibility = ["//visibility:public"],
+)

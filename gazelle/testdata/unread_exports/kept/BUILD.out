@@ -1,0 +1,10 @@
+SKIP = ["other.txt"]
+
+filegroup(
+    name = "most",
+    srcs = glob(
+        ["*.txt"],
+        exclude = SKIP,
+    ),
+    visibility = ["//visibility:public"],
+)

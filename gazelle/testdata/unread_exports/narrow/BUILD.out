@@ -1,0 +1,23 @@
+package(default_visibility = ["//:__subpackages__"])
+
+FILES = [
+    "grouped.txt",
+    "ungrouped.txt",
+]
+
+exports_files(
+    [file for file in FILES if file != "other.txt"],
+    visibility = ["//elsewhere:__pkg__"],
+)
+
+filegroup(
+    name = "group",
+    srcs = ["grouped.txt"],
+)
+
+genrule(
+    name = "uses",
+    srcs = ["ungrouped.txt"],
+    outs = ["used.txt"],
+    cmd = "cp $< $@",
+)

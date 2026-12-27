@@ -1,0 +1,12 @@
+SKIP = ["any.txt"]
+
+exports_files([file for file in SKIP if file != "any.txt"])
+
+filegroup(
+    name = "others",
+    srcs = glob(
+        ["*.txt"],
+        exclude = SKIP,
+    ),
+    visibility = ["//visibility:public"],
+)

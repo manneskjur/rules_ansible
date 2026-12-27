@@ -1,0 +1,31 @@
+load("@rules_ansible//ansible:defs.bzl", "ansible_role")
+
+ansible_role(
+    name = "web",
+    srcs = glob(
+        ["**"],
+        exclude = ["BUILD.bazel"],
+    ),
+    anchors = {
+        "playbook_dir": "",
+    },
+    edges = {
+        "tasks/main.yml": [
+            "//excl:skipped",
+            "//excluded:left.txt",
+            "//globbed:any.txt",
+            "//kept:most",
+            "//narrow:group",
+            "//narrow:ungrouped.txt",
+            "//open:named.txt",
+            "//open:skipped.txt",
+            "//plain:any.txt",
+            "//positional:group",
+            "//reversed:named.txt",
+            "//twice:named.txt",
+            "//unsure:any.txt",
+            "//wide:a.txt",
+        ],
+    },
+    visibility = ["//visibility:public"],
+)

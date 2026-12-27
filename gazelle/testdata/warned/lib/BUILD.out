@@ -1,0 +1,9 @@
+package(default_visibility = ["//visibility:public"])
+
+READERS = ["//visibility:public"]
+
+filegroup(
+    name = "none",
+    srcs = [],
+    visibility = READERS,
+)

@@ -41,47 +41,67 @@ func defaultVisibility(rules []*rule.Rule) []string {
 
 // listed is a list of labels, or one that says that nothing is known about it.
 func listed(r *rule.Rule, attribute string) []string {
-	if found := dictKeys(r.Attr(attribute)); len(found) > 0 {
-		return found
-	}
-	return []string{"unknown"}
+	return labels(r.Attr(attribute))
 }
 
-func (t target) isVisible(pkg, from string) bool {
+func labels(value bzl.Expr) []string {
+	list, ok := value.(*bzl.ListExpr)
+	if !ok || len(list.List) == 0 {
+		return []string{"unknown"}
+	}
+	found := dictKeys(list)
+	if len(found) < len(list.List) {
+		found = append(found, "unknown")
+	}
+	return found
+}
+
+func (t target) isVisible(pkg, from string) bool { return t.grants(pkg, from) != no }
+
+func (t target) grants(pkg, from string) answer {
 	allowed := t.defaults
 	if t.rule.Attr("visibility") != nil {
 		allowed = listed(t.rule, "visibility")
-	} else if t.rule.Kind() == "exports_files" && allowed == nil {
-		return true
+	} else if t.rule.Kind() == "exports_files" {
+		if args := t.rule.Args(); len(args) > 1 {
+			allowed = labels(args[1])
+		} else if allowed == nil {
+			return yes
+		}
 	}
-	return allows(allowed, pkg, from)
+	return grants(allowed, pkg, from)
 }
 
 // allows says whether something with this visibility can be used in the package
 // `from`. It gives what it can't read, such as a package group, the benefit of the doubt.
-func allows(visibility []string, pkg, from string) bool {
+func allows(visibility []string, pkg, from string) bool { return grants(visibility, pkg, from) != no }
+
+func grants(visibility []string, pkg, from string) answer {
 	if pkg == from {
-		return true
+		return yes
 	}
+	found := no
 	for _, one := range visibility {
 		one = strings.TrimLeft(one, "@")
 		dir, name, _ := strings.Cut(strings.TrimPrefix(one, "//"), ":")
 		switch {
 		case one == "//visibility:private":
-		case !strings.HasPrefix(one, "//") && one != ":__subpackages__" && one != ":__pkg__", one == "//visibility:public":
-			return true
+		case one == "//visibility:public":
+			return yes
+		case !strings.HasPrefix(one, "//") && one != ":__subpackages__" && one != ":__pkg__":
+			found = maybe
 		case name == "__pkg__" || name == "__subpackages__":
 			if one[0] == ':' {
 				dir = pkg
 			}
 			if dir == from || name == "__subpackages__" && isBelow(from, dir) {
-				return true
+				return yes
 			}
 		default:
-			return true
+			found = maybe
 		}
 	}
-	return false
+	return found
 }
 
 // see notes a dependency that Bazel would refuse.
@@ -162,6 +182,13 @@ func (l *ansibleLang) gather() {
 		}
 		l.problems[text] = problem{level: levels[where]}
 	}
+	for _, file := range sortedKeys(l.unread) {
+		text := fmt.Sprintf("%s: %s may not be able to use this file, because Gazelle can't work out what %s exports. Name the file"+
+			" there in a list in `exports_files`, or in a `filegroup` that is visible to what reads it",
+			file, few(sortedKeys(l.unread[file])), buildFile(l.tree.owner(file)))
+		l.problems[text] = problem{level: "warning"}
+	}
+	l.unread = map[string]map[string]bool{}
 	l.hidden, l.unexported = map[string]map[string]bool{}, map[string]unexported{}
 }
 
@@ -189,27 +216,33 @@ type unexported struct {
 
 // mentions says whether an attribute of a rule names a file, which gives the file
 // the default visibility of its package. A value that can't be read might.
-func (l *ansibleLang) mentions(pkg string, r *rule.Rule, name string) bool {
+func (l *ansibleLang) mentions(pkg string, r *rule.Rule, name string) answer {
+	mentioned := no
 	for _, attribute := range r.AttrKeys() {
-		value := r.Attr(attribute)
-		if contains(l1(l.tree.expand(pkg, value)), name) {
-			return true
+		if attribute == "visibility" {
+			continue
 		}
-		found := false
+		value := r.Attr(attribute)
+		switch l.tree.names(pkg, value, name) {
+		case yes:
+			return yes
+		case no:
+			continue
+		}
 		bzl.Walk(value, func(one bzl.Expr, _ []bzl.Expr) {
 			switch one := one.(type) {
 			case *bzl.StringExpr:
-				found = found || strings.TrimPrefix(one.Value, ":") == name
+				if strings.TrimPrefix(one.Value, ":") == name {
+					mentioned = maybe
+				}
 			case *bzl.Ident:
-				found = found || one.Name != "True" && one.Name != "False" && one.Name != "None" && one.Name != "glob" &&
-					!isArgument(value, one)
+				if one.Name != "True" && one.Name != "False" && one.Name != "None" && one.Name != "glob" && !isArgument(value, one) {
+					mentioned = maybe
+				}
 			}
 		})
-		if found {
-			return true
-		}
 	}
-	return false
+	return mentioned
 }
 
 // isArgument says whether an identifier is the name of an argument, as in `glob(exclude = [])`.

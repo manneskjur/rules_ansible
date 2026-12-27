@@ -1,0 +1,13 @@
+package(default_visibility = ["//visibility:public"])
+
+FILES = ["kept.txt"]
+
+exports_files([file for file in FILES])
+
+filegroup(
+    name = "others",
+    srcs = glob(
+        ["*.txt"],
+        exclude = ["left.txt"],
+    ),
+)

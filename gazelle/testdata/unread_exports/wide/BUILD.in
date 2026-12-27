@@ -1,0 +1,16 @@
+package(default_visibility = ["//visibility:public"])
+
+FILES = [
+    "a.txt",
+    "b.txt",
+]
+
+exports_files([file for file in FILES])
+
+filegroup(
+    name = "both",
+    srcs = [
+        "a.txt",
+        "b.txt",
+    ],
+)
